@@ -51,6 +51,8 @@ enum PhotosCommand {
     ScanPhotos,
     /// Trigger a manual generation of previews
     GeneratePreviews,
+    GenerateThumbHashes,
+    ComputeHashes,
 }
 
 #[derive(Subcommand)]
@@ -84,7 +86,7 @@ async fn user_commands(state: AppStateRef, command: UsersCommand) {
             password,
         } => {
             let user = User {
-                id: user_id,
+                id: user_id.trim().to_lowercase(),
                 name,
                 password_hash: generate_hash_from_password(password),
             };
@@ -154,6 +156,14 @@ async fn photos_commands(state: AppStateRef, command: PhotosCommand) {
         PhotosCommand::GeneratePreviews => match previews::generate_all_previews(state).await {
             Ok(_) => println!("Preview generation finished"),
             Err(e) => eprintln!("Preview generation failed: {e}"),
+        },
+        PhotosCommand::GenerateThumbHashes => match tasks::generate_thumb_hashes(state).await {
+            Ok(_) => println!("Thumb hash generation finished"),
+            Err(e) => eprintln!("Thumb hash generation failed: {e}"),
+        },
+        PhotosCommand::ComputeHashes => match tasks::compute_photos_hash(state).await {
+            Ok(_) => println!("Hash computation finished"),
+            Err(e) => eprintln!("Hash computation failed: {e}"),
         },
     }
 }

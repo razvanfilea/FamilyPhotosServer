@@ -680,6 +680,7 @@ dependencies = [
  "clap",
  "dotenvy",
  "fast-thumbhash",
+ "form_urlencoded",
  "imagesize",
  "jiff",
  "kamadak-exif",
