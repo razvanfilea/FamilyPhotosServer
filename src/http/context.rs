@@ -24,12 +24,10 @@ pub enum PhotoListContext {
 }
 
 impl PhotoListContext {
-    #[allow(dead_code)] // TODO: used by the grid pages
     pub fn key(&self) -> String {
         self.to_string()
     }
 
-    #[allow(dead_code)] // TODO: used by the grid pages
     pub fn is_month_sectioned(&self) -> bool {
         matches!(
             self,

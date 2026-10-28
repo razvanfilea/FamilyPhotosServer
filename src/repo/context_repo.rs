@@ -32,7 +32,6 @@ pub struct ContextPhoto {
     pub deletable: bool,
 }
 
-#[allow(dead_code)] // TODO: used by the grid pages
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct MonthSummary {
     pub month: String,
@@ -40,7 +39,6 @@ pub struct MonthSummary {
     pub cover_photo_id: i64,
 }
 
-#[allow(dead_code)] // TODO: used by the memories row
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct MemorySummary {
     pub years_ago: u32,
@@ -199,7 +197,6 @@ fn month_page_query(
 }
 
 pub trait ContextRepo<'c>: SqliteExecutor<'c> {
-    #[allow(dead_code)] // TODO: used by the grid pages
     async fn context_month_summaries(
         self,
         me: &str,
@@ -226,7 +223,6 @@ pub trait ContextRepo<'c>: SqliteExecutor<'c> {
         qb.build_query_scalar().fetch_one(self).await
     }
 
-    #[allow(dead_code)] // TODO: used by the grid pages
     async fn context_month_page(
         self,
         me: &str,
@@ -303,7 +299,6 @@ pub trait ContextRepo<'c>: SqliteExecutor<'c> {
             .await
     }
 
-    #[allow(dead_code)] // TODO: used by the memories row
     async fn memories_summary(
         self,
         me: &str,
