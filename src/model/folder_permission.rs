@@ -33,6 +33,8 @@ pub struct UpdateShareRequest {
     pub can_upload: bool,
     #[serde(default)]
     pub can_delete: bool,
+    #[serde(default, with = "crate::utils::serde_helpers::double_option")]
+    pub expires_at: Option<Option<i64>>,
 }
 
 #[derive(Debug, Serialize)]
