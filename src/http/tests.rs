@@ -62,7 +62,7 @@ async fn test_pages_and_fragments_render_when_logged_in(pool: SqlitePool) {
         ("/duplicates", "Duplicates"),
         ("/large-files", "Large Files"),
         ("/settings", "Settings"),
-        ("/upload", "Upload Photos"),
+        ("/upload", "Upload"),
     ] {
         let response = alice.get(uri).await;
         assert_eq!(response.status, StatusCode::OK, "{uri}");
@@ -215,5 +215,50 @@ fn test_asset_cache_control() {
     assert_eq!(
         asset_cache_control("/css/main.css", Some("v=dev"), "dev"),
         "no-cache"
+    );
+}
+
+#[sqlx::test]
+async fn test_wasm_csp_only_on_upload_page_and_hash_worker(pool: SqlitePool) {
+    let server = TestServer::new(pool).await;
+    let anonymous = server.anonymous();
+    let alice = server.login("alice").await;
+
+    for uri in ["/upload", "/assets/js/upload/hash-worker.js"] {
+        let response = alice.get(uri).await;
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert_eq!(
+            response.header("content-security-policy"),
+            crate::http::UPLOAD_CONTENT_SECURITY_POLICY,
+            "{uri}"
+        );
+        assert!(
+            response
+                .header("content-security-policy")
+                .contains("'wasm-unsafe-eval'"),
+            "{uri}"
+        );
+    }
+
+    for uri in [
+        "/",
+        "/login",
+        "/folders",
+        "/api/profile",
+        "/assets/js/app.js",
+        "/missing",
+        "/assets/js/upload/missing.js",
+    ] {
+        let response = alice.get(uri).await;
+        let csp = response.header("content-security-policy");
+        assert!(csp.contains("script-src 'self';"), "{uri}: {csp}");
+        assert!(!csp.contains("wasm-unsafe-eval"), "{uri}: {csp}");
+    }
+
+    let response = anonymous.get("/upload").await;
+    assert!(
+        !response
+            .header("content-security-policy")
+            .contains("wasm-unsafe-eval")
     );
 }
