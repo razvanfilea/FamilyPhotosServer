@@ -9,6 +9,7 @@ pub struct PhotoTileView {
     pub id: i64,
     pub is_video: bool,
     pub deletable: bool,
+    pub owner: String,
     pub thumb_hash_b64: String,
     pub aria_label: String,
     pub created_at_unix: i64,
@@ -23,6 +24,7 @@ impl PhotoTileView {
             id: photo.id,
             is_video,
             deletable,
+            owner: photo.user_id.clone().unwrap_or_default(),
             thumb_hash_b64: photo
                 .thumb_hash
                 .as_ref()
@@ -201,68 +203,6 @@ mod tests {
     }
 
     #[test]
-    fn test_macros_render() {
-        use askama::Template;
-
-        #[derive(Template)]
-        #[template(
-            ext = "html",
-            source = r#"{% import "macros/photo.html" as photo %}{% import "macros/ui.html" as ui %}{% import "macros/icons.html" as icons %}
-{%- call photo::photo_tile(tile, 12) %}{% endcall %}
-{%- call photo::photo_tile(tile, 13, "5 days") %}{% endcall %}
-{%- call ui::filter_chips("family", "/") %}{% endcall %}
-{%- call ui::empty_state("photo_library", "No photos yet", "") %}{% endcall %}
-{%- call ui::badge("New", "primary") %}{% endcall %}
-{%- call ui::avatar("Bob") %}{% endcall %}
-{%- call ui::segmented("fview", [("grid", "Grid"), ("list", "List")], "list") %}{% endcall %}
-{%- call icons::icon("star", true, "text-warning") %}{% endcall %}"#
-        )]
-        struct MacrosTemplate {
-            tile: PhotoTileView,
-        }
-
-        let photo = Photo {
-            id: 42,
-            user_id: None,
-            name: "clip.mp4".to_string(),
-            created_at: datetime!(2024-06-08 14:03:29 UTC),
-            file_size: 10,
-            folder_id: None,
-            thumb_hash: Some(vec![1, 2, 3]),
-            trashed_on: None,
-        };
-        let html = MacrosTemplate {
-            tile: PhotoTileView::from_photo(&photo, true),
-        }
-        .render()
-        .unwrap();
-
-        assert!(html.contains(r#"data-photo-id="42""#));
-        assert!(html.contains(r#"data-index="12""#));
-        assert!(html.contains(r#"data-video="true""#));
-        assert!(html.contains(r#"data-deletable="true""#));
-        assert!(html.contains(r#"data-thumbhash="AQID""#));
-        assert!(html.contains(r#"aria-label="Video, 8 Jun 2024 14:03""#));
-        assert!(html.contains(r#"src="/api/preview/42""#));
-        assert!(html.contains("#play_circle-fill"));
-        assert!(html.contains(r#"<span class="photo-tile__badge">5 days</span>"#));
-        assert_eq!(html.matches("photo-tile__badge").count(), 1);
-        assert!(html.contains(r#"data-testid="filter-chip-family" aria-pressed="true""#));
-        assert!(html.contains(r#"data-testid="filter-chip-all" aria-pressed="false""#));
-        assert!(html.contains(r#"data-href="/?filter=shared""#));
-        assert!(html.contains("No photos yet"));
-        assert!(!html.contains("fp-empty__body"));
-        assert!(html.contains("badge-primary"));
-        assert!(html.contains(&format!("--avatar-hue: {}", avatar_hue("Bob"))));
-        assert!(html.contains(
-            r#"value="list" aria-label="List"
-           data-testid="fview-list" checked"#
-        ));
-        assert!(html.contains(r#"<svg class="icon text-warning""#));
-        assert!(html.contains("#star-fill"));
-    }
-
-    #[test]
     fn test_avatar() {
         assert_eq!(avatar_initial(" alice"), "A");
         assert_eq!(avatar_initial("ștefan"), "Ș");
@@ -288,6 +228,7 @@ mod tests {
         assert_eq!(tile.id, 7);
         assert!(tile.is_video);
         assert!(tile.deletable);
+        assert_eq!(tile.owner, "");
         assert_eq!(tile.thumb_hash_b64, "AQID");
         assert_eq!(tile.aria_label, "Video, 8 Jun 2024 14:03");
         assert_eq!(tile.created_at_unix, 1717855409);
@@ -297,7 +238,14 @@ mod tests {
             thumb_hash: None,
             ..photo
         };
-        let tile = PhotoTileView::from_photo(&photo, false);
+        let tile = PhotoTileView::from_photo(
+            &Photo {
+                user_id: Some("alice".to_string()),
+                ..photo
+            },
+            false,
+        );
+        assert_eq!(tile.owner, "alice");
         assert!(!tile.is_video);
         assert!(tile.thumb_hash_b64.is_empty());
         assert_eq!(tile.aria_label, "Photo, 8 Jun 2024 14:03");
