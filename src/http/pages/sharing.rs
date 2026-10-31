@@ -1,28 +1,36 @@
 use crate::http::AppStateRef;
+use crate::http::api::sharing::{create_share_for, revoke_share_for, update_share_for};
 use crate::http::auth::AuthenticatedUser;
 use crate::http::error::{HttpError, HttpResult};
+use crate::http::fragments::{ToastKind, toast_trigger};
 use crate::http::template_into_response::TemplateIntoResponse;
 use crate::http::views::{DateStyle, format_date};
 use crate::model::folder_permission::FolderPermission;
+use crate::model::folder_permission::{CreateShareRequest, UpdateShareRequest};
 use crate::model::user::User;
 use crate::repo::{FolderPermissionsRepo, FolderType, FoldersRepo};
 use askama::Template;
+use axum::Form;
 use axum::extract::{Path, State};
+use axum::response::IntoResponse;
 use axum::response::Response;
+use serde::Deserialize;
 use std::collections::HashMap;
 use time::OffsetDateTime;
+use time::macros::format_description;
+use time::util::days_in_month;
+use time::{Date, Month};
 
 #[derive(Debug, Clone)]
 struct MemberView {
     share_id: i64,
     user_id: String,
     display_name: String,
-    can_upload: bool,
-    can_delete: bool,
     permission: &'static str,
     permission_label: &'static str,
     expiry_label: Option<String>,
     expired: bool,
+    open: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -75,8 +83,6 @@ fn member_view(
             .get(user_id.as_str())
             .map_or_else(|| user_id.clone(), |user| user.name.clone()),
         user_id,
-        can_upload: share.can_upload,
-        can_delete: share.can_delete,
         permission,
         permission_label,
         expiry_label: share.expires_at.map(|expires_at| {
@@ -84,6 +90,7 @@ fn member_view(
             format!("{verb} {}", format_date(expires_at, DateStyle::Day))
         }),
         expired,
+        open: false,
     }
 }
 
@@ -92,9 +99,18 @@ pub async fn sharing_dialog(
     State(state): State<AppStateRef>,
     Path(folder_id): Path<i64>,
 ) -> HttpResult<Response> {
+    render_dialog(state, &user.id, folder_id, None).await
+}
+
+async fn render_dialog(
+    state: AppStateRef,
+    user_id: &str,
+    folder_id: i64,
+    open_share: Option<i64>,
+) -> HttpResult<Response> {
     let card = state
         .read_pool
-        .get_folder_card(&user.id, folder_id)
+        .get_folder_card(user_id, folder_id)
         .await?
         .ok_or(HttpError::NotFound)?;
     let shares = state.read_pool.get_shares_for_folder(folder_id).await?;
@@ -106,7 +122,9 @@ pub async fn sharing_dialog(
         .into_iter()
         .filter_map(|share| {
             let grantee = share.grantee_id.clone()?;
-            Some(member_view(share, grantee, &users, now))
+            let mut member = member_view(share, grantee, &users, now);
+            member.open = open_share == Some(member.share_id);
+            Some(member)
         })
         .collect();
 
@@ -143,9 +161,191 @@ pub async fn sharing_dialog(
     .try_into_response()
 }
 
+async fn changed(
+    state: AppStateRef,
+    user: &User,
+    folder_id: i64,
+    open_share: Option<i64>,
+    message: &str,
+) -> HttpResult<Response> {
+    let dialog = render_dialog(state, &user.id, folder_id, open_share).await?;
+    Ok((toast_trigger(message, ToastKind::Success), dialog).into_response())
+}
+
+fn parse_expiry(
+    choice: &str,
+    date: &str,
+    now: OffsetDateTime,
+) -> HttpResult<Option<Option<OffsetDateTime>>> {
+    Ok(match choice {
+        "keep" => None,
+        "" | "none" => Some(None),
+        "day" => Some(Some(now + time::Duration::days(1))),
+        "week" => Some(Some(now + time::Duration::days(7))),
+        "month" => Some(Some(one_month_later(now))),
+        "custom" => {
+            let date = Date::parse(date, format_description!("[year]-[month]-[day]"))
+                .map_err(|_| HttpError::BadRequest("Pick an expiry date".to_string()))?;
+            Some(Some(
+                date.with_hms(23, 59, 59)
+                    .map_err(|e| HttpError::Internal(e.to_string()))?
+                    .assume_utc(),
+            ))
+        }
+        _ => return Err(HttpError::BadRequest("Invalid expiry".to_string())),
+    })
+}
+
+fn one_month_later(now: OffsetDateTime) -> OffsetDateTime {
+    let (year, month) = match now.month() {
+        Month::December => (now.year() + 1, Month::January),
+        month => (now.year(), month.next()),
+    };
+    let day = now.day().min(days_in_month(month, year));
+    Date::from_calendar_date(year, month, day).map_or(now, |date| now.replace_date(date))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AddMemberForm {
+    user_id: String,
+    #[serde(default)]
+    expiry: String,
+    #[serde(default)]
+    expiry_date: String,
+}
+
+pub async fn add_member(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppStateRef>,
+    Path(folder_id): Path<i64>,
+    Form(form): Form<AddMemberForm>,
+) -> HttpResult<Response> {
+    let expires_at =
+        parse_expiry(&form.expiry, &form.expiry_date, OffsetDateTime::now_utc())?.flatten();
+    create_share_for(
+        state,
+        &user,
+        CreateShareRequest {
+            folder_id,
+            grantee_id: Some(form.user_id),
+            can_upload: false,
+            can_delete: false,
+            expires_at,
+        },
+    )
+    .await?;
+    changed(state, &user, folder_id, None, "Member added").await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PermissionForm {
+    permission: String,
+}
+
+async fn owned_share_folder(state: AppStateRef, user: &User, share_id: i64) -> HttpResult<i64> {
+    let folder = state
+        .read_pool
+        .get_folder_by_share_id(share_id)
+        .await?
+        .filter(|folder| folder.owner_id.as_deref() == Some(user.id.as_str()))
+        .ok_or(HttpError::NotFound)?;
+    Ok(folder.id)
+}
+
+pub async fn set_permission(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppStateRef>,
+    Path(share_id): Path<i64>,
+    Form(form): Form<PermissionForm>,
+) -> HttpResult<Response> {
+    let (can_upload, can_delete) = match form.permission.as_str() {
+        "view" => (false, false),
+        "upload" => (true, false),
+        "upload-delete" => (true, true),
+        _ => return Err(HttpError::BadRequest("Invalid permission".to_string())),
+    };
+    let folder_id = owned_share_folder(state, &user, share_id).await?;
+    update_share_for(
+        state,
+        &user,
+        share_id,
+        UpdateShareRequest {
+            can_upload,
+            can_delete,
+            expires_at: None,
+        },
+    )
+    .await?;
+    changed(
+        state,
+        &user,
+        folder_id,
+        Some(share_id),
+        "Permissions updated",
+    )
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExpiryForm {
+    expiry: String,
+    #[serde(default)]
+    expiry_date: String,
+}
+
+pub async fn set_expiry(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppStateRef>,
+    Path(share_id): Path<i64>,
+    Form(form): Form<ExpiryForm>,
+) -> HttpResult<Response> {
+    let folder_id = owned_share_folder(state, &user, share_id).await?;
+    let Some(expires_at) =
+        parse_expiry(&form.expiry, &form.expiry_date, OffsetDateTime::now_utc())?
+    else {
+        return render_dialog(state, &user.id, folder_id, Some(share_id)).await;
+    };
+    let share = state
+        .read_pool
+        .get_shares_for_folder(folder_id)
+        .await?
+        .into_iter()
+        .find(|share| share.id == share_id)
+        .ok_or(HttpError::NotFound)?;
+    update_share_for(
+        state,
+        &user,
+        share_id,
+        UpdateShareRequest {
+            can_upload: share.can_upload,
+            can_delete: share.can_delete,
+            expires_at: Some(expires_at.map(OffsetDateTime::unix_timestamp)),
+        },
+    )
+    .await?;
+    changed(
+        state,
+        &user,
+        folder_id,
+        Some(share_id),
+        "Permissions updated",
+    )
+    .await
+}
+
+pub async fn remove_member(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppStateRef>,
+    Path(share_id): Path<i64>,
+) -> HttpResult<Response> {
+    let folder_id = owned_share_folder(state, &user, share_id).await?;
+    revoke_share_for(state, &user, share_id).await?;
+    changed(state, &user, folder_id, None, "Member removed").await
+}
+
 #[cfg(test)]
 mod tests {
-    use super::share_expired;
+    use super::{parse_expiry, share_expired};
     use sqlx::SqlitePool;
     use time::OffsetDateTime;
     use time::macros::datetime;
@@ -175,5 +375,114 @@ mod tests {
                 "Rust, {expires_at}"
             );
         }
+    }
+
+    #[test]
+    fn test_parse_expiry() {
+        let now = datetime!(2026-01-31 12:00:00 UTC);
+        let parse = |choice, date| parse_expiry(choice, date, now).unwrap();
+
+        assert_eq!(parse("keep", ""), None);
+        assert_eq!(parse("none", ""), Some(None));
+        assert_eq!(
+            parse("day", ""),
+            Some(Some(datetime!(2026-02-01 12:00:00 UTC)))
+        );
+        assert_eq!(
+            parse("week", ""),
+            Some(Some(datetime!(2026-02-07 12:00:00 UTC)))
+        );
+        assert_eq!(
+            parse("month", ""),
+            Some(Some(datetime!(2026-02-28 12:00:00 UTC)))
+        );
+        assert_eq!(
+            parse_expiry("month", "", datetime!(2026-12-15 08:00:00 UTC)).unwrap(),
+            Some(Some(datetime!(2027-01-15 08:00:00 UTC)))
+        );
+        assert_eq!(
+            parse("custom", "2026-10-12"),
+            Some(Some(datetime!(2026-10-12 23:59:59 UTC)))
+        );
+        for bad in ["", "12/10/2026", "2026-13-45"] {
+            assert!(parse_expiry("custom", bad, now).is_err(), "{bad:?}");
+        }
+        assert!(parse_expiry("year", "", now).is_err());
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use crate::http::api::tests::TestServer;
+    use crate::repo::FolderPermissionsRepo;
+    use crate::repo::tests::create_test_folder;
+    use axum::http::{Method, StatusCode};
+    use sqlx::SqlitePool;
+
+    /// Adding, changing and removing members are covered end to end; here only who may change
+    /// what and the inputs that are rejected
+    #[sqlx::test]
+    async fn test_ui_sharing_checks_access_and_input(pool: SqlitePool) {
+        let server = TestServer::new(pool).await;
+        let alice = server.login("alice").await;
+        let folder = create_test_folder(server.pool(), Some("alice"), "Holiday")
+            .await
+            .id;
+        let share = server
+            .pool()
+            .create_share(folder, Some("bob"), true, false, None)
+            .await
+            .unwrap()
+            .id;
+        let add = format!("/ui/sharing/folder/{folder}/members");
+        let permission = format!("/ui/sharing/share/{share}/permission");
+        let expiry = format!("/ui/sharing/share/{share}/expiry");
+
+        for (uri, body, status, message) in [
+            (
+                &add,
+                "user_id=carol&expiry=custom&expiry_date=",
+                StatusCode::BAD_REQUEST,
+                "Pick an expiry date",
+            ),
+            (&add, "user_id=bob&expiry=none", StatusCode::CONFLICT, ""),
+            (&permission, "permission=admin", StatusCode::BAD_REQUEST, ""),
+            (
+                &expiry,
+                "expiry=custom&expiry_date=2001-01-01",
+                StatusCode::BAD_REQUEST,
+                "Expiry must be in the future",
+            ),
+        ] {
+            let response = alice.form(Method::POST, uri, body).await;
+            assert_eq!(response.status, status, "{uri} {body}");
+            assert!(response.text().contains(message), "{uri} {body}");
+        }
+
+        let before = server.pool().get_shares_for_folder(folder).await.unwrap();
+        for user in ["bob", "carol"] {
+            let client = server.login(user).await;
+            for (method, uri, body) in [
+                (Method::POST, &add, "user_id=carol&expiry=none"),
+                (Method::POST, &permission, "permission=view"),
+                (Method::POST, &expiry, "expiry=day"),
+                (Method::DELETE, &format!("/ui/sharing/share/{share}"), ""),
+            ] {
+                let response = client.form(method, uri, body).await;
+                assert_eq!(response.status, StatusCode::NOT_FOUND, "{user} {uri}");
+            }
+        }
+        let after = server.pool().get_shares_for_folder(folder).await.unwrap();
+        assert_eq!(format!("{after:?}"), format!("{before:?}"));
+
+        let family = create_test_folder(server.pool(), None, "Trip").await.id;
+        alice
+            .form(
+                Method::POST,
+                &format!("/ui/sharing/folder/{family}/members"),
+                "user_id=bob&expiry=none",
+            )
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
     }
 }

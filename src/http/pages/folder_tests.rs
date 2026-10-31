@@ -8,145 +8,31 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use time::{Duration, OffsetDateTime};
 
-const PASSWORD: &str = "password";
-
-static PASSWORD_HASH: LazyLock<String> = LazyLock::new(|| generate_hash_from_password(PASSWORD));
-
-struct Response {
-    status: StatusCode,
-    headers: HeaderMap,
-    body: String,
+async fn new_folder(pool: &SqlitePool, owner: Option<&str>, name: &str) -> i64 {
+    create_test_folder(pool, owner, name).await.id
 }
 
-impl Response {
-    fn json(&self) -> Value {
-        serde_json::from_str(&self.body).unwrap_or_else(|e| panic!("{e}: {}", self.body))
-    }
+async fn photo_in(
+    pool: &SqlitePool,
+    owner: Option<&str>,
+    folder_id: i64,
+    name: &str,
+    trashed: bool,
+) -> i64 {
+    let photo = Photo {
+        folder_id: Some(folder_id),
+        trashed_on: trashed.then(OffsetDateTime::now_utc),
+        ..photo(owner, name)
+    };
+    insert_photo(pool, photo).await.id
 }
 
-struct App {
-    router: Router,
-    state: AppStateRef,
-    dir: TempDir,
-}
-
-impl App {
-    async fn new(pool: SqlitePool) -> Self {
-        let dir = TempDir::new().unwrap();
-        let storage = StorageResolver::new(dir.path().join("storage"), dir.path().join("previews"));
-        let session_store = SessionStore::new(pool.clone(), pool.clone());
-        session_store.migrate().await.unwrap();
-        let state: AppStateRef = Box::leak(Box::new(AppState::new(pool.clone(), pool, storage)));
-
-        for (id, name) in [("alice", "Alice"), ("bob", "Bob"), ("carol", "Carol")] {
-            state
-                .users_repo
-                .insert_user(&User {
-                    id: id.to_string(),
-                    name: name.to_string(),
-                    password_hash: PASSWORD_HASH.clone(),
-                })
-                .await
-                .unwrap();
-        }
-
-        Self {
-            router: router(state, session_store, Vec::new()),
-            state,
-            dir,
-        }
-    }
-
-    fn pool(&self) -> &SqlitePool {
-        &self.state.write_pool
-    }
-
-    async fn send(&self, request: Request<Body>) -> Response {
-        let response = self.router.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let headers = response.headers().clone();
-        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        Response {
-            status,
-            headers,
-            body: String::from_utf8_lossy(&body).into_owned(),
-        }
-    }
-
-    async fn login(&self, user_id: &str) -> String {
-        let response = self
-            .send(
-                Request::post("/api/login")
-                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                    .body(Body::from(format!("user_id={user_id}&password={PASSWORD}")))
-                    .unwrap(),
-            )
-            .await;
-        assert_eq!(response.status, StatusCode::OK, "{}", response.body);
-        response.headers[header::SET_COOKIE]
-            .to_str()
-            .unwrap()
-            .split(';')
-            .next()
-            .unwrap()
-            .to_string()
-    }
-
-    async fn request(
-        &self,
-        cookie: &str,
-        method: Method,
-        uri: &str,
-        json_body: Option<Value>,
-    ) -> Response {
-        let builder = Request::builder()
-            .method(method)
-            .uri(uri)
-            .header(header::COOKIE, cookie);
-        let request = match json_body {
-            Some(body) => builder
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string())),
-            None => builder.body(Body::empty()),
-        };
-        self.send(request.unwrap()).await
-    }
-
-    async fn get(&self, cookie: &str, uri: &str) -> Response {
-        self.request(cookie, Method::GET, uri, None).await
-    }
-
-    async fn delete_folder(&self, cookie: &str, id: i64) -> Response {
-        self.request(cookie, Method::DELETE, &format!("/api/folders/{id}"), None)
-            .await
-    }
-
-    async fn put_share(&self, cookie: &str, id: i64, body: Value) -> Response {
-        self.request(
-            cookie,
-            Method::PUT,
-            &format!("/api/sharing/{id}"),
-            Some(body),
-        )
+async fn folder_name(pool: &SqlitePool, id: i64) -> Option<String> {
+    sqlx::query_scalar("select name from folders where id = ?")
+        .bind(id)
+        .fetch_optional(pool)
         .await
-    }
-
-    async fn folder(&self, owner: Option<&str>, name: &str) -> i64 {
-        create_test_folder(self.pool(), owner, name).await.id
-    }
-
-    async fn photo(&self, owner: Option<&str>, folder_id: i64, name: &str, trashed: bool) -> i64 {
-        let photo = Photo {
-            folder_id: Some(folder_id),
-            trashed_on: trashed.then(OffsetDateTime::now_utc),
-            ..photo(owner, name)
-        };
-        insert_photo(self.pool(), photo).await.id
-    }
-}
-
-fn has_testid(html: &str, testid: &str) -> bool {
-    html.contains(&format!(r#"data-testid="{testid}""#))
+        .unwrap()
 }
 
 #[sqlx::test]
@@ -616,8 +502,8 @@ async fn test_sharing_dialog(pool: SqlitePool) {
             .count(),
         1
     );
-    assert!(owner_view.contains(r#"data-user-id="carol""#));
-    assert!(!owner_view.contains(r#"data-user-id="alice""#));
+    assert!(owner_view.contains(r#""user_id": "carol""#));
+    assert!(!owner_view.contains(r#""user_id": "alice""#));
     assert!(owner_view.contains(r#"data-member-count="1""#));
 
     let expired = server
@@ -754,4 +640,67 @@ async fn test_destination_picker_and_move_dialog(pool: SqlitePool) {
         )
         .await;
     assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+}
+
+/// Creating, renaming and deleting are covered end to end; here only who may change what
+#[sqlx::test]
+async fn test_ui_folder_writes_check_access(pool: SqlitePool) {
+    let server = TestServer::new(pool).await;
+    let bob = server.login("bob").await;
+    let mine = new_folder(server.pool(), Some("alice"), "Mine").await;
+    let shared = new_folder(server.pool(), Some("alice"), "Shared").await;
+    server
+        .pool()
+        .create_share(shared, Some("bob"), true, true, None)
+        .await
+        .unwrap();
+    let family = new_folder(server.pool(), None, "Family").await;
+
+    for id in [mine, shared, 9999] {
+        let not_found = StatusCode::NOT_FOUND;
+        bob.get(&format!("/ui/dialogs/folder-name?folder_id={id}"))
+            .await
+            .assert_status(not_found);
+        bob.get(&format!("/ui/dialogs/folder-delete/{id}"))
+            .await
+            .assert_status(not_found);
+        let uri = format!("/ui/folders/{id}");
+        bob.form(Method::POST, &uri, "name=X&folder-visibility=family")
+            .await
+            .assert_status(not_found);
+        bob.form(Method::DELETE, &uri, "")
+            .await
+            .assert_status(not_found);
+    }
+    assert_eq!(
+        folder_name(server.pool(), mine).await.as_deref(),
+        Some("Mine")
+    );
+    assert_eq!(
+        folder_name(server.pool(), shared).await.as_deref(),
+        Some("Shared")
+    );
+
+    bob.form(
+        Method::POST,
+        &format!("/ui/folders/{family}"),
+        "name=Trip&folder-visibility=family",
+    )
+    .await
+    .assert_status(StatusCode::OK);
+    assert_eq!(
+        folder_name(server.pool(), family).await.as_deref(),
+        Some("Trip")
+    );
+
+    let response = server
+        .anonymous()
+        .form(
+            Method::POST,
+            "/ui/folders",
+            "name=x&folder-visibility=personal",
+        )
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
+    assert!(response.headers.contains_key("hx-redirect"));
 }

@@ -3,7 +3,7 @@
 // into it with `hx-get="…" hx-target="#app-dialog-content" hx-swap="innerHTML"`; it opens once the
 // content is swapped in. Buttons with `data-dialog-close` close it.
 
-import { mount, unmount } from './registry.js';
+import { mount } from './registry.js';
 import { popScope, pushScope } from './keyboard.js';
 
 const SCOPE = 'dialog';
@@ -21,12 +21,7 @@ function setBusy(value) {
 }
 
 function clearContent() {
-    const content = contentElement();
-    for (const child of [...content.children]) {
-        unmount(child);
-        window.htmx?.remove?.(child);
-    }
-    content.replaceChildren();
+    contentElement().replaceChildren();
 }
 
 function show() {
@@ -53,7 +48,7 @@ function setContent(content) {
 
 /**
  * @param {{html?: string, node?: Node, template?: HTMLTemplateElement, url?: string, onClose?: (returnValue: string) => void}} options
- *   `html` must be trusted markup: escape user data with `escapeHtml` or pass a Node.
+ *   `html` must be trusted markup; pass a Node for user data.
  * @returns {Promise<void>} resolves once the dialog is open
  */
 export async function openDialog({ html, node, template, url, onClose } = {}) {
@@ -62,7 +57,7 @@ export async function openDialog({ html, node, template, url, onClose } = {}) {
     onCloseCallback = onClose;
     previousCallback?.('');
     if (url) {
-        // Errors are reported by the global HTMX handlers; the dialog opens on htmx:afterSwap
+        // Errors are reported by the global HTMX handlers; the dialog opens on htmx:after:swap
         await window.htmx.ajax('GET', url, { target: '#app-dialog-content', swap: 'innerHTML' });
         return;
     }
@@ -136,13 +131,6 @@ export function confirm({ title, body = '', confirmLabel = 'OK', cancelLabel, da
     });
 }
 
-/** Escapes text for use inside HTML strings given to `openDialog` / `confirm`. */
-export function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
-
 export function initDialog() {
     const dialog = dialogElement();
 
@@ -162,7 +150,16 @@ export function initDialog() {
         if (!busy && /** @type {Element} */ (event.target).closest('[data-dialog-close]')) closeDialog();
     });
 
-    document.body.addEventListener('htmx:afterSwap', (event) => {
-        if (event.detail.target === contentElement()) show();
+    // `HX-Trigger: {"fp:close-dialog": {}}`: closes the dialog the request came from
+    document.body.addEventListener('fp:close-dialog', (event) => {
+        const own = /** @type {Element} */ (event.target).closest?.('dialog');
+        if (own) own.close();
+        else closeDialog();
+    });
+
+    document.body.addEventListener('htmx:after:swap', (event) => {
+        const { ctx } = event.detail;
+        // Error responses aren't swapped (and 204 has nothing to show)
+        if (ctx.target === contentElement() && ctx.response.status < 300 && ctx.response.status !== 204) show();
     });
 }
