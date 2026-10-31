@@ -704,3 +704,49 @@ async fn test_ui_folder_writes_check_access(pool: SqlitePool) {
         .assert_status(StatusCode::UNAUTHORIZED);
     assert!(response.headers.contains_key("hx-redirect"));
 }
+
+#[sqlx::test]
+async fn test_ui_writes_check_the_origin(pool: SqlitePool) {
+    let server = TestServer::new(pool).await;
+    let alice = server.login("alice").await;
+    let post = |origin: Option<&str>| {
+        let mut request = Request::post("/ui/folders")
+            .header(header::HOST, "photos.example")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+        if let Some(origin) = origin {
+            request = request.header(header::ORIGIN, origin);
+        }
+        alice.send(
+            request
+                .body(Body::from("name=Origin&folder-visibility=personal"))
+                .unwrap(),
+        )
+    };
+
+    assert_eq!(post(None).await.status, StatusCode::OK);
+    assert_eq!(
+        post(Some("https://photos.example")).await.status,
+        StatusCode::OK
+    );
+    for origin in [
+        "https://evil.example",
+        "null",
+        "https://photos.example.evil",
+    ] {
+        assert_eq!(
+            post(Some(origin)).await.status,
+            StatusCode::FORBIDDEN,
+            "{origin}"
+        );
+    }
+
+    let response = alice
+        .send(
+            Request::get("/ui/dialogs/folder-name")
+                .header(header::ORIGIN, "https://evil.example")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::OK);
+}
