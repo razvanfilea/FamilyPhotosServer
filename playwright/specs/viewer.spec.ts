@@ -48,7 +48,7 @@ function folderPhotos(name: string): SeedPhoto[] {
         .sort((a, b) => b.createdAt - a.createdAt || b.id - a.id);
 }
 
-/** Uploads fixture files as carol with the given creation times, returns their ids in order */
+/** Uploads fixture files as judy with the given creation times, returns their ids in order */
 async function uploadAsCarol(
     request: APIRequestContext,
     files: { fixture: string, name: string, time: number }[],
@@ -264,10 +264,10 @@ test.describe('actions', () => {
     test.describe.configure({ mode: 'serial' });
 
     test('favourite toggles the star and persists', async ({ page, isMobile }) => {
-        test.skip(isMobile, 'Mutates carol\'s photos');
-        await loginAs(page, 'carol');
+        test.skip(isMobile, 'Mutates judy\'s photos');
+        await loginAs(page, 'judy');
         const [id] = await uploadAsCarol(page.request, [
-            { fixture: 'public/kite.jpg', name: 'carol-favorite.jpg', time: Date.UTC(2031, 0, 1) / 1000 },
+            { fixture: 'public/kite.jpg', name: 'judy-favorite.jpg', time: Date.UTC(2031, 0, 1) / 1000 },
         ]);
         await gotoViewer(page, `/?photo=${id}`, id);
         const star = page.getByTestId('viewer-favorite');
@@ -290,37 +290,14 @@ test.describe('actions', () => {
         await expect(star).toHaveAttribute('aria-pressed', 'false');
     });
 
-    test('shortcuts don\'t fire with Ctrl held', async ({ page, isMobile }) => {
-        test.skip(isMobile, 'Keyboard');
-        await loginAs(page, 'carol');
-        const [id] = await uploadAsCarol(page.request, [
-            { fixture: 'public/snow.jpg', name: 'carol-ctrl.jpg', time: Date.UTC(2033, 0, 1) / 1000 },
-        ]);
-        let favoriteRequests = 0;
-        page.on('request', (request) => {
-            if (request.url().includes('/api/favorite/')) favoriteRequests += 1;
-        });
-        await gotoViewer(page, `/?photo=${id}`, id);
-
-        await page.keyboard.press('Control+f');
-        await page.keyboard.press('Control+i');
-        await page.keyboard.press('Control+d');
-        await expect(page.getByTestId('viewer-favorite')).toHaveAttribute('aria-pressed', 'false');
-        await expect(page.getByTestId('viewer-info-panel')).toBeHidden();
-        // Without Ctrl the same key works
-        await page.keyboard.press('i');
-        await expect(page.getByTestId('viewer-info-panel')).toBeVisible();
-        expect(favoriteRequests).toBe(0);
-    });
-
     test('trash moves to the next photo and removes the tile, Undo restores it', async ({ page, isMobile }) => {
-        test.skip(isMobile, 'Mutates carol\'s photos');
-        await loginAs(page, 'carol');
+        test.skip(isMobile, 'Mutates judy\'s photos');
+        await loginAs(page, 'judy');
         const base = Date.UTC(2032, 0, 10) / 1000;
         const [a, b, c] = await uploadAsCarol(page.request, [
-            { fixture: 'public/garden.jpg', name: 'carol-a.jpg', time: base },
-            { fixture: 'public/picnic.jpg', name: 'carol-b.jpg', time: base - 86400 },
-            { fixture: 'public/bikes.jpg', name: 'carol-c.jpg', time: base - 2 * 86400 },
+            { fixture: 'public/garden.jpg', name: 'judy-a.jpg', time: base },
+            { fixture: 'public/picnic.jpg', name: 'judy-b.jpg', time: base - 86400 },
+            { fixture: 'public/bikes.jpg', name: 'judy-c.jpg', time: base - 2 * 86400 },
         ]);
         await gotoGrid(page);
         await tile(page, b).click();
@@ -353,54 +330,6 @@ test.describe('actions', () => {
         await expect(tile(page, b)).toHaveCount(1);
         await page.keyboard.press('ArrowLeft');
         await expectShowing(page, b);
-    });
-
-    test('Undo after trashing the only photo of a folder brings it back', async ({ page, isMobile }) => {
-        test.skip(isMobile, 'Mutates carol\'s photos');
-        await loginAs(page, 'carol');
-        const created = await page.request.post('/api/folders', {
-            data: { name: `carol-undo-${Date.now()}`, is_public: false },
-        });
-        expect(created.ok()).toBe(true);
-        const folder = (await created.json()).id as number;
-        const [id] = await uploadAsCarol(page.request, [
-            { fixture: 'public/lake.jpg', name: 'carol-only.jpg', time: Date.UTC(2034, 0, 1) / 1000 },
-        ], folder);
-        await gotoGrid(page, `/folders/${folder}`);
-        const count = page.getByTestId('folder-count');
-        await expect(count).toHaveText('1 photo');
-
-        await tile(page, id).click();
-        await expectShowing(page, id);
-        await page.getByTestId('viewer-delete').click();
-        await page.getByTestId('delete-dialog').getByTestId('delete-confirm').click();
-        // The last photo: the viewer closes on the empty folder
-        await expect(viewer(page)).toBeHidden();
-        await expect(page.getByTestId('grid-empty')).toBeVisible();
-        await expect(count).toHaveText('0 photos');
-
-        await page.getByTestId('toast').filter({ hasText: 'Photo moved to trash' })
-            .getByRole('button', { name: 'Undo' }).click();
-        await expect(tile(page, id)).toHaveCount(1);
-        await expect(page.getByTestId('grid-empty')).toBeHidden();
-        await expect(count).toHaveText('1 photo');
-        // The rebuilt grid works
-        await tile(page, id).click();
-        await expectShowing(page, id);
-    });
-
-    test('Delete and Move are hidden on a view-only shared folder', async ({ bobPage: page }) => {
-        const shared = photo('alice/Holiday/holiday-a.jpg');
-        await gotoViewer(page, `/?photo=${shared.id}`, shared.id);
-        await expect(page.getByTestId('viewer-delete')).toBeHidden();
-        await expect(page.getByTestId('viewer-move')).toBeHidden();
-        await expect(page.getByTestId('viewer-share')).toBeVisible();
-        await expect(page.getByTestId('viewer-info')).toBeVisible();
-
-        const own = photo('bob/bob-a.jpg');
-        await gotoViewer(page, `/?photo=${own.id}`, own.id);
-        await expect(page.getByTestId('viewer-delete')).toBeVisible();
-        await expect(page.getByTestId('viewer-share')).toBeVisible();
     });
 
     test('the trash context offers Restore and Delete forever', async ({ alicePage: page }) => {

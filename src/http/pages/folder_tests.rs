@@ -1,7 +1,4 @@
-//! Handler tests of the folders and sharing work package: the folder pages, their fragments and
-
-use crate::db::SessionStore;
-use crate::http::{AppState, AppStateRef, router};
+use crate::http::api::tests::{TestServer, has_testid};
 use crate::model::photo::Photo;
 use crate::repo::FolderPermissionsRepo;
 use crate::repo::tests::{create_test_folder, insert_photo, photo};
