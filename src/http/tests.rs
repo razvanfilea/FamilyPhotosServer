@@ -262,3 +262,21 @@ async fn test_wasm_csp_only_on_upload_page_and_hash_worker(pool: SqlitePool) {
             .contains("wasm-unsafe-eval")
     );
 }
+
+#[sqlx::test]
+async fn test_service_worker_script(pool: SqlitePool) {
+    let server = TestServer::new(pool).await;
+    let anonymous = server.anonymous();
+
+    let response = anonymous.get("/sw.js").await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(
+        response.header("content-type"),
+        "text/javascript; charset=utf-8"
+    );
+    assert_eq!(response.header("cache-control"), "no-cache");
+
+    let body = response.text();
+    assert!(body.contains("const VERSION = 'dev';"), "{body}");
+    assert!(body.contains(r#"const PRECACHE = ["/assets/offline.html"];"#));
+}
