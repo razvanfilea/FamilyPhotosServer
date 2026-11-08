@@ -14,6 +14,22 @@ fn login_request(form: &str, htmx: bool) -> Request<Body> {
 }
 
 #[sqlx::test]
+async fn test_session_cookie_attributes(pool: SqlitePool) {
+    let server = TestServer::new(pool).await;
+    let anonymous = server.anonymous();
+    let response = anonymous
+        .send(login_request(
+            &format!("user_id=alice&password={PASSWORD}"),
+            false,
+        ))
+        .await;
+    let cookie = response.header("set-cookie");
+    for attribute in ["SameSite=Lax", "Secure", "HttpOnly", "Max-Age="] {
+        assert!(cookie.contains(attribute), "{attribute}: {cookie}");
+    }
+}
+
+#[sqlx::test]
 async fn test_pages_redirect_to_login(pool: SqlitePool) {
     let server = TestServer::new(pool).await;
     let anonymous = server.anonymous();

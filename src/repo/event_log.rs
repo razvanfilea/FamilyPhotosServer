@@ -354,7 +354,16 @@ mod tests {
         p.user_id = None;
         p.folder_id = None;
         update(&pool, &p).await;
-        log.expect(&pool, &[(p.id, None, Some(&p))], &[(b, p.id, None)])
+        log.expect(
+            &pool,
+            &[(p.id, alice, None), (p.id, None, Some(&p))],
+            &[(b, p.id, None)],
+        )
+        .await;
+
+        p.user_id = alice.map(String::from);
+        update(&pool, &p).await;
+        log.expect(&pool, &[(p.id, None, None), (p.id, alice, Some(&p))], &[])
             .await;
 
         let q = insert_photo(
