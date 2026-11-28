@@ -323,6 +323,12 @@ impl<'c> PhotosTransactionRepo<'c> for SqliteTransaction<'c> {
             .execute(self.as_mut())
             .await?;
 
+        // Apps only get their user's and public events: tell the old ones it's gone
+        if old.user_id != photo.user_id {
+            self.insert_event_log(photo.id, old.user_id.as_deref(), None)
+                .await?;
+        }
+
         self.insert_event_log(photo.id, photo.user_id.as_deref(), Some(photo))
             .await?;
 
