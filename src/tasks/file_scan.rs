@@ -172,7 +172,9 @@ fn scan_user_photos(
 pub fn parse_image(user_id: Option<&str>, entry: &DirEntry) -> Option<(Photo, Option<String>)> {
     let path = entry.path();
 
-    if let Some(timestamp) = timestamp_parsing::get_timestamp_for_path(path) {
+    if let Some(timestamp) = timestamp_parsing::get_timestamp_for_path(path)
+        .or_else(|| timestamp_parsing::get_modified_timestamp(path))
+    {
         let file_size = entry.metadata().map_or(0i64, |data| data.len() as i64);
         let folder_name = get_folder_name(entry);
 

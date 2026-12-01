@@ -1,3 +1,4 @@
+use jiff::tz::TimeZone;
 use std::env::VarError;
 use std::fmt::Display;
 use std::path::PathBuf;
@@ -31,6 +32,7 @@ pub struct EnvVariables {
     pub scan_new_files: bool,
     pub background_threads_count: usize,
     pub allowed_origins: Vec<String>,
+    pub time_zone: TimeZone,
 }
 
 impl EnvVariables {
@@ -62,6 +64,14 @@ impl EnvVariables {
             .map(|s| s.split(',').map(|s| s.trim().to_string()).collect())
             .unwrap_or_default();
 
+        let time_zone = match TimeZone::try_system() {
+            Ok(time_zone) => time_zone,
+            Err(e) if std::env::var_os("TZ").is_some() => {
+                return Err(format!("TZ is not a valid time zone: {e}"));
+            }
+            Err(_) => TimeZone::UTC,
+        };
+
         Ok(Self {
             server_port: required_env_var("SERVER_PORT")?
                 .parse()
@@ -72,6 +82,7 @@ impl EnvVariables {
             scan_new_files: optional_env_var("SCAN_NEW_FILES", true),
             background_threads_count: optional_env_var("BACKGROUND_THREADS_COUNT", 0),
             allowed_origins,
+            time_zone,
         })
     }
 }

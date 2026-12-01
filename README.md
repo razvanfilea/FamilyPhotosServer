@@ -49,6 +49,8 @@ Variables in bold **must** be specified.
   photos on an HDD but the previews on an SSD) [default: in ${STORAGE_PATH}/.preview]
 - SCAN_NEW_FILES: Scan the storage for external changes at startup and periodically [default: true]
 - BACKGROUND_THREADS_COUNT: Number of threads to use for background tasks [default: number of logical CPUs]
+- TZ: Time zone of capture times saved without one (EXIF dates without an offset, dates in file names),
+  e.g. `Europe/Bucharest` [default: the system's time zone, else UTC]
 
 ### Creating user accounts
 

@@ -18,6 +18,7 @@ use crate::repo::{
 };
 pub use crate::tasks::hash::compute_photos_hash;
 use crate::tasks::thumb_hash::generate_thumb_hashes;
+pub use crate::tasks::timestamp_parsing::set_time_zone;
 use crate::tasks::trash::cleanup_trash;
 
 pub fn start_periodic_tasks(

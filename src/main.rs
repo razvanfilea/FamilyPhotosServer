@@ -1,5 +1,5 @@
 use crate::http::AppState;
-use crate::tasks::start_periodic_tasks;
+use crate::tasks::{set_time_zone, start_periodic_tasks};
 use crate::utils::env_reader::EnvVariables;
 use crate::utils::storage_resolver::StorageResolver;
 use mimalloc::MiMalloc;
@@ -39,6 +39,12 @@ async fn main() {
         )))
         .with(tracing_subscriber::fmt::layer().compact())
         .init();
+
+    info!(
+        "Capture times saved without a time zone are read in {}",
+        vars.time_zone.iana_name().unwrap_or("the TZ rule")
+    );
+    set_time_zone(vars.time_zone);
 
     let (read_pool, write_pool) = db::init_pools(&vars.database_url).await;
 
