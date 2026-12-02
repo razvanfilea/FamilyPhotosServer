@@ -93,6 +93,7 @@ function buildServer() {
     if (!env.DATABASE_URL) {
         const buildDatabase = join(metadata.target_directory, 'fp-e2e-build.sqlite');
         const temporary = `${buildDatabase}.${process.pid}`;
+        mkdirSync(metadata.target_directory, { recursive: true });
         createDatabase(temporary, { withSchema: true });
         renameSync(temporary, buildDatabase);
         env.DATABASE_URL = `sqlite:${buildDatabase}`;
