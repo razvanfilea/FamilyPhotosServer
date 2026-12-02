@@ -111,4 +111,34 @@ mod tests {
 
         Ok(())
     }
+
+    #[sqlx::test]
+    async fn test_favorites_are_deleted_with_their_photo_or_user(
+        pool: SqlitePool,
+    ) -> sqlx::Result<()> {
+        insert_users(&pool).await;
+        let bobs = insert_photo(&pool, photo(Some("bob"), "bob.jpg")).await.id;
+        let public = insert_photo(&pool, photo(None, "public.jpg")).await.id;
+        pool.insert_favorite(bobs, "alice").await?;
+        pool.insert_favorite(public, "alice").await?;
+        pool.insert_favorite(public, "carol").await?;
+
+        query!("delete from users where id = 'bob'")
+            .execute(&pool)
+            .await?;
+        assert_eq!(
+            pool.get_favorite_photos("alice").await?,
+            HashSet::from([public])
+        );
+
+        query!("delete from users where id = 'alice'")
+            .execute(&pool)
+            .await?;
+        query!("delete from photos where id = $1", public)
+            .execute(&pool)
+            .await?;
+        assert!(pool.get_favorite_photos("carol").await?.is_empty());
+
+        Ok(())
+    }
 }

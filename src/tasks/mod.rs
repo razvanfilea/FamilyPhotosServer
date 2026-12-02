@@ -10,13 +10,11 @@ use std::fs;
 use std::num::NonZero;
 use std::time::Duration;
 pub use timestamp_parsing::get_timestamp_for_path;
-use tracing::{debug, error, info};
+use tracing::{error, info};
 
 use crate::http::AppStateRef;
 use crate::previews::generate_all_previews;
-use crate::repo::{
-    EventLogRepo, FolderEventLogRepo, FoldersRepo, PhotosRepo, PhotosTransactionRepo,
-};
+use crate::repo::{EventLogRepo, FolderEventLogRepo, PhotosRepo};
 pub use crate::tasks::hash::compute_photos_hash;
 pub use crate::tasks::thumb_hash::generate_thumb_hashes;
 pub use crate::tasks::timestamp_parsing::set_time_zone;
@@ -52,10 +50,6 @@ pub fn start_periodic_tasks(
                 error!("Failed to scan new photos: {}", e);
             }
 
-            if let Err(e) = resolve_duplicates_db_entry(app_state).await {
-                error!("Failed to resolve db duplicates: {e}");
-            }
-
             if let Err(e) = compute_photos_hash(app_state).await {
                 error!("Failed to compute hashes: {e}");
             }
@@ -83,27 +77,6 @@ pub fn start_periodic_tasks(
             }
         }
     });
-}
-
-async fn resolve_duplicates_db_entry(app_state: AppStateRef) -> Result<(), sqlx::Error> {
-    debug!("Started resolving duplicates");
-
-    let mut tx = app_state.write_pool.begin().await?;
-    let folder_map = tx.as_mut().get_folder_name_map().await?;
-    let photos = tx.get_photos_with_same_location().await?;
-
-    for photo in photos {
-        let folder_name = photo.folder_id.and_then(|id| folder_map.get(&id).cloned());
-        info!(
-            "Removing duplicate DB entry with path: {}",
-            photo.partial_path(folder_name.as_deref())
-        );
-        tx.delete_photo(&photo).await?;
-    }
-
-    tx.commit().await?;
-
-    Ok(())
 }
 
 async fn delete_invalid_photo_previews(app_state: AppStateRef) -> Result<(), sqlx::Error> {

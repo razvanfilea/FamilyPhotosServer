@@ -138,19 +138,6 @@ pub trait PhotosRepo<'c>: SqliteExecutor<'c> {
         .await
     }
 
-    async fn get_photos_with_same_location(self) -> sqlx::Result<Vec<Photo>> {
-        query_as!(
-            Photo,
-            "select * from photos
-            where rowid not in (
-                select min(rowid)
-                from photos
-                group by user_id, folder_id, name)",
-        )
-        .fetch_all(self)
-        .await
-    }
-
     async fn get_expired_trash_photos(self) -> sqlx::Result<Vec<Photo>> {
         query_as!(Photo, "select * from photos where trashed_on is not null and datetime(trashed_on) <= datetime('now', '-30 days')")
             .fetch_all(self)
@@ -485,10 +472,6 @@ impl<'c> PhotosTransactionRepo<'c> for SqliteTransaction<'c> {
     }
 
     async fn delete_photo(&mut self, photo: &Photo) -> sqlx::Result<u64> {
-        query!("delete from favorite_photos where photo_id = $1", photo.id)
-            .execute(self.as_mut())
-            .await?;
-
         let rows_deleted = query!("delete from photos where id = $1", photo.id)
             .execute(self.as_mut())
             .await
@@ -528,15 +511,6 @@ impl<'c> PhotosTransactionRepo<'c> for SqliteTransaction<'c> {
             })
             .fetch_all(self.as_mut())
             .await?;
-
-        let mut fav_qb: QueryBuilder<Sqlite> =
-            QueryBuilder::new("delete from favorite_photos where photo_id in (");
-        let mut sep2 = fav_qb.separated(", ");
-        for photo_id in photo_ids.iter() {
-            sep2.push_bind(photo_id);
-        }
-        sep2.push_unseparated(")");
-        fav_qb.build().execute(self.as_mut()).await?;
 
         let mut query_builder: QueryBuilder<Sqlite> =
             QueryBuilder::new("delete from photos where id in (");
@@ -762,27 +736,6 @@ mod tests {
             stored().await?,
             ["2024-07-01T05:30:00Z", "2024-05-31T23:30:15.5Z"]
         );
-        Ok(())
-    }
-
-    #[sqlx::test]
-    async fn test_get_photos_with_same_location(pool: SqlitePool) -> sqlx::Result<()> {
-        insert_users(&pool).await;
-        let folder = create_test_folder(&pool, Some("alice"), "folder").await;
-        let bobs_folder = create_test_folder(&pool, Some("bob"), "folder").await;
-        let in_folder = |user_id, folder_id, name| Photo {
-            folder_id: Some(folder_id),
-            ..photo(user_id, name)
-        };
-
-        insert_photo(&pool, in_folder(Some("alice"), folder.id, "a.jpg")).await;
-        insert_photo(&pool, in_folder(Some("alice"), folder.id, "b.jpg")).await;
-        insert_photo(&pool, in_folder(Some("bob"), bobs_folder.id, "a.jpg")).await;
-        assert!(pool.get_photos_with_same_location().await?.is_empty());
-
-        let duplicate = insert_photo(&pool, in_folder(Some("alice"), folder.id, "a.jpg")).await;
-        assert_eq!(pool.get_photos_with_same_location().await?, [duplicate]);
-
         Ok(())
     }
 
