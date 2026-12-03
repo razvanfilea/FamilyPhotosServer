@@ -5,6 +5,7 @@ mod files;
 mod folders;
 mod photos;
 mod profile;
+mod stats;
 mod upload;
 
 use crate::db::SessionStore;

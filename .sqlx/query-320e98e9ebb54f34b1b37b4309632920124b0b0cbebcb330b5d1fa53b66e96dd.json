@@ -1,0 +1,52 @@
+{
+  "db_name": "SQLite",
+  "query": "select s.user_id as \"user_id?\", u.name as \"display_name?\",\n                s.count as \"count!: i64\", s.size as \"size!: i64\"\n            from (\n                select user_id, count(*) as count, coalesce(sum(file_size), 0) as size\n                from photos not indexed\n                where trashed_on is null\n                group by user_id\n            ) s\n            left join users u on u.id = s.user_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "user_id?",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "photos",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "name": "display_name?",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "count!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "size!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "320e98e9ebb54f34b1b37b4309632920124b0b0cbebcb330b5d1fa53b66e96dd"
+}

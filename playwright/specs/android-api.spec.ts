@@ -43,6 +43,15 @@ test('the endpoints the Android app uses keep their shapes', async ({ playwright
             expect.arrayContaining(['alice', 'bob', 'frank']),
         );
         expect(Object.keys(members[0]).sort()).toEqual(['display_name', 'user_id']);
+        const stats = await json(await frank.get('/api/stats'));
+        expect(Object.keys(stats).sort()).toEqual(['available', 'family', 'users']);
+        expect(typeof stats.available).toBe('number');
+        expect(Object.keys(stats.family).sort()).toEqual(['count', 'size']);
+        expect(stats.users.length).toBeGreaterThan(0);
+        for (const u of stats.users) {
+            expect(Object.keys(u).sort()).toEqual(['count', 'display_name', 'size', 'user_id']);
+        }
+        expect((await anonymous.get('/api/stats')).status()).toBe(401);
         expect((await anonymous.get('/api/profile')).status()).toBe(401);
 
         // Full sync gives the cursor to the partial sync
