@@ -331,7 +331,7 @@ register('upload-page', (root) => {
         let existing = new Set();
         try {
             const response = await postJson('/api/upload/check-hashes', { hashes: batch.map((item) => item.hash), ...params }, { silent: true });
-            existing = new Set(response.existing);
+            existing = new Set(Object.keys(response.photo_ids));
         } catch {
             // Upload them anyway: the server still recognises files it already has
         }

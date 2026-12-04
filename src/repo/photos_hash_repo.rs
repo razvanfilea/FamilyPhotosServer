@@ -34,6 +34,24 @@ pub trait PhotosHashRepo<'c>: SqliteExecutor<'c> {
         .await
     }
 
+    /// Among the user's photos and the public ones, preferring the user's own copy.
+    async fn get_photo_with_hash_for_user(
+        self,
+        hash: &[u8],
+        user_id: &str,
+    ) -> sqlx::Result<Option<Photo>> {
+        query_as!(
+            Photo,
+            "select p.* from photos p join photos_hash e on p.id = e.photo_id
+             where e.hash = $1 and (p.user_id = $2 or p.user_id is null)
+             order by p.user_id is null limit 1",
+            hash,
+            user_id
+        )
+        .fetch_optional(self)
+        .await
+    }
+
     async fn get_photo_with_hash_in_folder(
         self,
         hash: &[u8],

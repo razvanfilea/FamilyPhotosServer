@@ -165,10 +165,7 @@ async fn test_check_hashes(pool: SqlitePool) {
     };
 
     let content = b"some photo bytes";
-    alice
-        .upload("", "photo.jpg", content)
-        .await
-        .assert_status(StatusCode::OK);
+    let photo_id = alice.upload("", "photo.jpg", content).await.json()["id"].clone();
     let full = blake3::hash(content).to_hex().to_string();
     let cropped = full[..32].to_string();
     let unknown = blake3::hash(b"other").to_hex().to_string();
@@ -176,14 +173,47 @@ async fn test_check_hashes(pool: SqlitePool) {
     let json = check(&alice, json!({"hashes": [full, cropped, unknown]}))
         .await
         .json();
-    assert_eq!(json, json!({"existing": [full, cropped]}));
+    assert_eq!(
+        json,
+        json!({"photo_ids": {&full: photo_id, &cropped: photo_id}})
+    );
 
+    let none = json!({"photo_ids": {}});
     let json = check(&alice, json!({"hashes": [full], "make_public": true}))
         .await
         .json();
-    assert_eq!(json, json!({"existing": []}));
+    assert_eq!(json, none);
     let json = check(&bob, json!({"hashes": [full]})).await.json();
-    assert_eq!(json, json!({"existing": []}));
+    assert_eq!(json, none);
+
+    // Without a destination, the user's own copy wins over the public one
+    let public_id = alice
+        .upload("make_public=true", "public.jpg", content)
+        .await
+        .json()["id"]
+        .clone();
+    assert_ne!(public_id, photo_id);
+    for (client, body, expected) in [
+        (&alice, json!({"hashes": [full]}), &photo_id),
+        (
+            &alice,
+            json!({"hashes": [full], "make_public": false}),
+            &photo_id,
+        ),
+        (
+            &alice,
+            json!({"hashes": [full], "make_public": true}),
+            &public_id,
+        ),
+        (&bob, json!({"hashes": [full]}), &public_id),
+    ] {
+        let json = check(client, body.clone()).await.json();
+        assert_eq!(json, json!({"photo_ids": {&full: expected}}), "{body}");
+    }
+    let json = check(&bob, json!({"hashes": [full], "make_public": false}))
+        .await
+        .json();
+    assert_eq!(json, none);
 
     let folder = create_test_folder(server.pool(), Some("alice"), "shared").await;
     server
@@ -194,20 +224,21 @@ async fn test_check_hashes(pool: SqlitePool) {
     let json = check(&alice, json!({"hashes": [full], "folder_id": folder.id}))
         .await
         .json();
-    assert_eq!(json, json!({"existing": [full]}));
+    assert_eq!(json, json!({"photo_ids": {&full: photo_id}}));
     let json = check(&bob, json!({"hashes": [full], "folder_id": folder.id}))
         .await
         .json();
-    assert_eq!(json, json!({"existing": []}));
+    assert_eq!(json, none);
     let in_folder = b"shared photo bytes";
-    alice
+    let in_folder_id = alice
         .upload(&format!("folder_id={}", folder.id), "in.jpg", in_folder)
         .await
-        .assert_status(StatusCode::OK);
+        .json()["id"]
+        .clone();
     let in_folder = blake3::hash(in_folder).to_hex().to_string();
     let body = json!({"hashes": [full, in_folder], "folder_id": folder.id});
     let json = check(&bob, body).await.json();
-    assert_eq!(json, json!({"existing": [in_folder]}));
+    assert_eq!(json, json!({"photo_ids": {&in_folder: in_folder_id}}));
 
     let private = create_test_folder(server.pool(), Some("carol"), "private").await;
     let too_many = vec![full.clone(); 1001];

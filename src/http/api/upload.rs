@@ -6,6 +6,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqliteExecutor};
+use std::collections::HashMap;
 use std::path::Path;
 use time::OffsetDateTime;
 use time::serde::timestamp;
@@ -260,13 +261,14 @@ async fn check_existing_photo_with_hash(
 struct CheckHashesRequest {
     hashes: Vec<String>,
     folder_id: Option<i64>,
-    #[serde(default)]
-    make_public: bool,
+    /// Leaving out both this and `folder_id` looks among
+    /// the user's photos and the public ones in one go 
+    make_public: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
 struct CheckHashesResponse {
-    existing: Vec<String>,
+    photo_ids: HashMap<String, i64>,
 }
 
 async fn check_hashes(
@@ -282,29 +284,41 @@ async fn check_hashes(
 
     let mut tx = state.read_pool.begin().await?;
 
-    let target = resolve_upload_target(
-        tx.as_mut(),
-        &user.id,
-        request.folder_id,
-        request.make_public,
-    )
-    .await
-    .map_err(|e| match e {
-        // Unlike the upload itself (kept for Android), don't answer 401 for a logged-in user
-        HttpError::Unauthorized => HttpError::NotFound,
-        e => e,
-    })?;
+    let target = match (request.folder_id, request.make_public) {
+        (None, None) => None,
+        (folder_id, make_public) => Some(
+            resolve_upload_target(
+                tx.as_mut(),
+                &user.id,
+                folder_id,
+                make_public.unwrap_or_default(),
+            )
+            .await
+            .map_err(|e| match e {
+                HttpError::Unauthorized => HttpError::NotFound,
+                e => e,
+            })?,
+        ),
+    };
 
-    let mut existing = Vec::new();
+    let mut photo_ids = HashMap::new();
     for hex in request.hashes {
         let hash = parse_hash(&hex)
             .ok_or_else(|| HttpError::BadRequest(format!("Invalid hash: {hex}")))?;
-        if target.find_duplicate(&mut tx, &hash).await?.is_some() {
-            existing.push(hex);
+        let photo = match &target {
+            Some(target) => target.find_duplicate(&mut tx, &hash).await?,
+            None => {
+                tx.as_mut()
+                    .get_photo_with_hash_for_user(&hash, &user.id)
+                    .await?
+            }
+        };
+        if let Some(photo) = photo {
+            photo_ids.insert(hex, photo.id);
         }
     }
 
-    Ok(Json(CheckHashesResponse { existing }))
+    Ok(Json(CheckHashesResponse { photo_ids }))
 }
 
 #[cfg(test)]
