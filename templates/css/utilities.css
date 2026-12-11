@@ -97,15 +97,15 @@
         height: 3.5rem;
         border-radius: 9999px;
         font-size: 1.75rem;
-        color: #1A1C19;
+        color: #2B2A26;
     }
 
-    .fp-tool__icon--yellow { background-color: #DBC900; }
-    .fp-tool__icon--red { background-color: #FFB4AB; }
-    .fp-tool__icon--teal { background-color: #6FD6C9; }
-    .fp-tool__icon--blue { background-color: #A8C8FF; }
-    .fp-tool__icon--green { background-color: #78DC77; }
-    .fp-tool__icon--grey { background-color: #C2C9BD; }
+    .fp-tool__icon--yellow { background-color: #E8A33C; }
+    .fp-tool__icon--red { background-color: #D9A38F; }
+    .fp-tool__icon--teal { background-color: #9DB59A; }
+    .fp-tool__icon--blue { background-color: #B5C7D3; }
+    .fp-tool__icon--orange { background-color: #E8743B; }
+    .fp-tool__icon--grey { background-color: #D5CFC3; }
 
     /* ---------- Trash ---------- */
 

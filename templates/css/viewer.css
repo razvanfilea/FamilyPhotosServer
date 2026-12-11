@@ -160,6 +160,11 @@
         display: flex;
     }
 
+    /* The app icon's persimmon heart */
+    .viewer__favorite-on {
+        color: var(--color-accent);
+    }
+
     .viewer__action {
         display: flex;
         flex-direction: column;

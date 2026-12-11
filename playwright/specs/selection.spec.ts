@@ -260,7 +260,8 @@ test.describe('permissions and the bar', () => {
         await page.keyboard.press('Delete');
         await expect(page.getByTestId('delete-dialog')).toHaveCount(0);
         await expect(page.getByTestId('selection-download')).not.toHaveAttribute('aria-disabled', 'true');
-        await expect(page.getByTestId('selection-favorite')).not.toHaveAttribute('aria-disabled', 'true');
+        // Favorites are only removed in bulk, on the favorites page
+        await expect(page.getByTestId('selection-unfavorite')).toBeHidden();
     });
 
     test('Download asks first above 20 photos, otherwise downloads each file', async ({ alicePage: page, isMobile }) => {
@@ -420,21 +421,5 @@ test.describe('changing photos', () => {
         await expect(tile(page, a)).toHaveCount(0);
         await expect(tile(page, b)).toHaveCount(0);
         await expect(tile(page, c)).toHaveCount(1);
-    });
-
-    test('Add to favorites favorites every selected photo', async ({ page }) => {
-        const [a, b] = await heidiPhotos(page, 2045);
-        await gotoGrid(page);
-        await select(page, a, b);
-        const requests: string[] = [];
-        page.on('request', (request) => {
-            if (request.url().includes('/api/favorite/') && request.method() === 'POST') requests.push(request.url());
-        });
-        await page.getByTestId('selection-favorite').click();
-        await expect(toast(page, 'Added 2 photos to favorites')).toBeVisible();
-        await expect(bar(page)).toBeHidden();
-        expect(requests).toHaveLength(2);
-        const favorites = await (await page.request.get('/api/favorite')).json();
-        expect(favorites).toEqual(expect.arrayContaining([a, b]));
     });
 });

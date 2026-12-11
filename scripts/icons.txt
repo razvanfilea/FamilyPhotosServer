@@ -6,7 +6,6 @@ apps
 cloud_upload
 settings
 favorite
-star
 delete
 delete_forever
 restore_from_trash

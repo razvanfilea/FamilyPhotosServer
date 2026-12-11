@@ -9,9 +9,10 @@ import { runAction } from './actions.js';
 import { register as registerShortcut } from '../core/keyboard.js';
 import { s } from './strings.js';
 
-/** Actions per grid context; everything that isn't the trash shows the first row */
+/** Actions per grid context; the other contexts show the first row */
 const ACTIONS = {
-    default: ['favorite', 'download', 'share', 'move', 'delete'],
+    default: ['download', 'share', 'move', 'delete'],
+    favorites: ['unfavorite', 'download', 'share', 'move', 'delete'],
     trash: ['restore', 'delete-forever'],
 };
 
@@ -34,12 +35,6 @@ register('selection-bar', (bar) => {
     let grid = null;
     let running = false;
 
-    function setLabel(button, text) {
-        button.title = text;
-        button.setAttribute('aria-label', text);
-        button.querySelector('[data-slot="label"]').textContent = text;
-    }
-
     /** A disabled action explains itself (tooltip, and a toast when pressed: touch has no tooltips) */
     function setDisabled(button, reason) {
         button.setAttribute('aria-disabled', String(Boolean(reason)));
@@ -61,16 +56,15 @@ register('selection-bar', (bar) => {
         }
         spinner.hidden = !resolving;
 
-        const visible = ACTIONS[contextKey === 'trash' ? 'trash' : 'default'];
+        const visible = ACTIONS[contextKey] ?? ACTIONS.default;
         const summary = grid.fpSelection.summary(userId);
         for (const [name, button] of Object.entries(buttons)) {
             button.hidden = !visible.includes(name) || (name === 'share' && !shareable);
         }
-        setLabel(buttons.favorite, s(contextKey === 'favorites' ? 'unfavorite' : 'favorite'));
         // Ids still being resolved aren't complete: wait for them
         const waiting = resolving ? s('resolving') : null;
         const undeletable = (message) => waiting ?? (summary.undeletable > 0 ? s(message) : null);
-        for (const name of ['favorite', 'download', 'share']) setDisabled(buttons[name], waiting);
+        for (const name of ['unfavorite', 'download', 'share']) setDisabled(buttons[name], waiting);
         setDisabled(buttons.move, undeletable('cantMove'));
         setDisabled(buttons.delete, undeletable('cantDelete'));
         setDisabled(buttons.restore, undeletable('cantRestore'));

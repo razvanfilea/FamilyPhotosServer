@@ -295,7 +295,7 @@ test.describe('navigation', () => {
 test.describe('actions', () => {
     test.describe.configure({ mode: 'serial' });
 
-    test('favourite toggles the star and persists', async ({ page, isMobile }) => {
+    test('favourite toggles the heart and persists', async ({ page, isMobile }) => {
         test.skip(isMobile, 'Mutates judy\'s photos');
         await loginAs(page, 'judy');
         const [id] = await uploadAsCarol(page.request, [

@@ -158,7 +158,7 @@ test.describe('trash actions', () => {
             await expect(page.getByTestId('selection-restore')).toBeVisible();
             await expect(page.getByTestId('selection-delete-forever')).toBeVisible();
             await expect(page.getByTestId('selection-delete')).toBeHidden();
-            await expect(page.getByTestId('selection-favorite')).toBeHidden();
+            await expect(page.getByTestId('selection-unfavorite')).toBeHidden();
 
             await page.getByTestId('selection-restore').click();
             await expect(toast(page, '2 photos restored')).toBeVisible();

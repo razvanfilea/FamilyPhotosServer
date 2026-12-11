@@ -261,6 +261,10 @@
             width: 0.9rem;
             height: 0.9rem;
         }
+
+        .fp-favorite-heart {
+            color: var(--color-accent);
+        }
     }
 
     .fp-folder-actions {

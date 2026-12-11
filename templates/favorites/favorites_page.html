@@ -10,7 +10,7 @@
         <h1 data-testid="favorites-title" class="fp-topbar__heading">Favorites</h1>
         <div class="fp-folder-title__badges">
             <span class="fp-pill" data-bind="photo-count" data-testid="favorites-count">{{ count_label }}</span>
-            <span class="fp-pill" data-testid="favorites-badge">Favorites {% call icons::icon("star", true) %}{% endcall %}</span>
+            <span class="fp-pill" data-testid="favorites-badge">Favorites {% call icons::icon("favorite", true, "fp-favorite-heart") %}{% endcall %}</span>
         </div>
     </div>
 </div>
@@ -20,7 +20,7 @@
 
 {% block content %}
 <div data-testid="favorites-page">
-    {% call grids::grid_empty(grid, "star", "No favorites yet", "Tap the star on a photo to add it here.") %}{% endcall %}
+    {% call grids::grid_empty(grid, "favorite", "No favorites yet", "Tap the heart on a photo to add it here.") %}{% endcall %}
     {% call grids::photo_grid(grid) %}{% endcall %}
 </div>
 {% endblock %}

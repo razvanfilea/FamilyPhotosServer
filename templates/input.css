@@ -14,31 +14,66 @@
     themes: false;
 }
 
-/* Dark theme built from the Android app's Material palette */
+/* Light theme from the app icon: cream, fir and sage, with the persimmon heart as the accent */
 @plugin "daisyui/theme" {
     name: "familyphotos";
     default: true;
-    prefersdark: true;
+    color-scheme: light;
+
+    --color-base-100: #FFFBF4;
+    --color-base-200: #F5EDE1;
+    --color-base-300: #E9DFD0;
+    --color-base-content: #2B2A26;
+    --color-primary: #3F5F45;
+    --color-primary-content: #FFFBF4;
+    --color-secondary: #DCE7D8;
+    --color-secondary-content: #23362A;
+    --color-accent: #E8743B;
+    --color-accent-content: #2A1205;
+    --color-neutral: #E4E0D6;
+    --color-neutral-content: #4A4A42;
+    --color-info: #2E6A72;
+    --color-info-content: #FFFFFF;
+    --color-success: #3F5F45;
+    --color-success-content: #FFFBF4;
+    --color-warning: #8A6100;
+    --color-warning-content: #FFFFFF;
+    --color-error: #BA1A1A;
+    --color-error-content: #FFFFFF;
+
+    --radius-selector: 2rem;
+    --radius-field: 0.75rem;
+    --radius-box: 1rem;
+    --size-selector: 0.25rem;
+    --size-field: 0.25rem;
+    --border: 1px;
+    --depth: 0;
+    --noise: 0;
+}
+
+/* The photo viewer stays dark: the same icon colours, at night */
+@plugin "daisyui/theme" {
+    name: "familyphotos-viewer";
     color-scheme: dark;
 
-    --color-base-100: #1A1C19;
-    --color-base-200: #222520;
-    --color-base-300: #2C302A;
-    --color-base-content: #E2E3DD;
-    --color-primary: #78DC77;
-    --color-primary-content: #00390A;
-    --color-secondary: #005313;
-    --color-secondary-content: #94F990;
-    --color-accent: #1F4D52;
-    --color-accent-content: #BCEBF0;
-    --color-neutral: #424940;
-    --color-neutral-content: #C2C9BD;
+    --color-base-100: #141A15;
+    --color-base-200: #1C231D;
+    --color-base-300: #273028;
+    --color-base-content: #EDE6DA;
+    --color-primary: #A9C0A2;
+    --color-primary-content: #1B2A1C;
+    --color-secondary: #3F5F45;
+    --color-secondary-content: #FFFBF4;
+    --color-accent: #E8743B;
+    --color-accent-content: #2A1205;
+    --color-neutral: #3A433B;
+    --color-neutral-content: #C9CFC2;
     --color-info: #A0CFD4;
     --color-info-content: #00363B;
-    --color-success: #78DC77;
-    --color-success-content: #00390A;
-    --color-warning: #DBC900;
-    --color-warning-content: #363100;
+    --color-success: #A9C0A2;
+    --color-success-content: #1B2A1C;
+    --color-warning: #E8C25C;
+    --color-warning-content: #3A2A00;
     --color-error: #FFB4AB;
     --color-error-content: #690005;
 
@@ -58,17 +93,25 @@
 }
 
 :root {
-    --fp-outline: #8C9388;
-    --fp-error-container: #93000A;
-    --fp-on-error-container: #FFDAD6;
-    --fp-inverse-surface: #E2E3DD;
-    --fp-inverse-on-surface: #1A1C19;
+    --fp-outline: #7D786C;
+    --fp-error-container: #FFDAD6;
+    --fp-on-error-container: #410002;
+    --fp-inverse-surface: #2F2D28;
+    --fp-inverse-on-surface: #F5EDE1;
 
     /* Shell dimensions, also used by the grid pages (fast scroller track, sticky offsets) */
     --fp-topbar-height: 4rem;
     --fp-bottom-nav-height: 4.5rem;
     --fp-rail-width: 5.5rem;
     --fp-sidebar-width: 16rem;
+}
+
+[data-theme="familyphotos-viewer"] {
+    --fp-outline: #8C958A;
+    --fp-error-container: #93000A;
+    --fp-on-error-container: #FFDAD6;
+    --fp-inverse-surface: #EDE6DA;
+    --fp-inverse-on-surface: #1C231D;
 }
 
 @layer base {

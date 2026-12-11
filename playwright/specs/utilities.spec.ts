@@ -87,8 +87,7 @@ test.describe('selection on the grid pages', () => {
             await gotoGrid(page, '/favorites');
             await select(page, ...ids);
 
-            await expect(page.getByTestId('selection-favorite')).toHaveAttribute('aria-label', 'Remove from favorites');
-            await page.getByTestId('selection-favorite').click();
+            await page.getByTestId('selection-unfavorite').click();
             await expect(toast(page, 'Removed 2 photos from favorites')).toBeVisible();
             for (const id of ids) await expect(tile(page, id)).toHaveCount(0);
             await expect(page.getByTestId('selection-bar')).toBeHidden();
@@ -110,7 +109,7 @@ test.describe('selection on the grid pages', () => {
         try {
             await gotoGrid(page, '/large-files');
             await select(page, id);
-            for (const action of ['favorite', 'download', 'move', 'delete']) {
+            for (const action of ['download', 'move', 'delete']) {
                 await expect(page.getByTestId(`selection-${action}`)).toBeVisible();
             }
 

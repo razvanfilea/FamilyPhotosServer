@@ -162,21 +162,18 @@ async function move(selection, userId) {
 
 // ---------- Favorites ----------
 
-async function favorite(selection) {
+async function unfavorite(selection) {
     const ids = selection.ids();
-    const unfavorite = selection.contextKey === 'favorites';
     const outcomes = await runPool(ids, FAVORITE_CONCURRENCY, (id) =>
-        api(`/api/favorite/${id}`, { method: unfavorite ? 'DELETE' : 'POST', silent: true }));
+        api(`/api/favorite/${id}`, { method: 'DELETE', silent: true }));
     const done = ids.filter((_id, i) => outcomes[i].ok);
 
-    const [all, partial] = unfavorite ? ['unfavorited', 'unfavoritedPartial'] : ['favorited', 'favoritedPartial'];
-    if (done.length > 0) report(done.length, ids.length, all, partial);
+    if (done.length > 0) report(done.length, ids.length, 'unfavorited', 'unfavoritedPartial');
     if (done.length < ids.length) {
         const failure = outcomes.find((outcome) => !outcome.ok);
         toast(failure.error.message, { type: 'error' });
     }
-    if (unfavorite && done.length > 0) removed(done, 'favorites');
-    else if (done.length === ids.length) selection.clear();
+    if (done.length > 0) removed(done, 'favorites');
 }
 
 // ---------- Download and share ----------
@@ -226,7 +223,7 @@ async function share(selection) {
 }
 
 const ACTIONS = {
-    favorite,
+    unfavorite,
     download,
     share,
     move,
@@ -236,7 +233,7 @@ const ACTIONS = {
 };
 
 /**
- * @param {'favorite' | 'download' | 'share' | 'move' | 'delete' | 'restore' | 'delete-forever'} name
+ * @param {'unfavorite' | 'download' | 'share' | 'move' | 'delete' | 'restore' | 'delete-forever'} name
  * @param {{ids: () => number[], contextKey: string, clear: () => void}} selection `element.fpSelection` of a grid
  * @param {{userId: string}} user
  */

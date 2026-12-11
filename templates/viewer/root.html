@@ -3,7 +3,7 @@
    assets/js/viewer/. `data-initial-photo` opens it on page
    load (deep link `?photo={id}`), walking `data-context` (the page's context, or the one named by
    `&ctx=`; when empty the script uses the page's grid). #}
-<div id="viewer-root" class="viewer" data-component="viewer" hidden
+<div id="viewer-root" class="viewer" data-theme="familyphotos-viewer" data-component="viewer" hidden
      data-initial-photo="{% if let Some(photo_id) = ctx.viewer.photo_id %}{{ photo_id }}{% endif %}"
      data-context="{{ ctx.viewer.context_key.as_deref().unwrap_or_default() }}"
      data-user-id="{{ ctx.user_id }}"
@@ -25,8 +25,8 @@
             <h2 class="viewer__title" data-testid="viewer-title"></h2>
             <button type="button" class="btn btn-ghost btn-circle viewer__favorite" data-action="favorite"
                     data-testid="viewer-favorite" aria-pressed="false" aria-label="Favorite">
-                <span class="viewer__favorite-off">{% call icons::icon("star") %}{% endcall %}</span>
-                <span class="viewer__favorite-on">{% call icons::icon("star", true) %}{% endcall %}</span>
+                <span class="viewer__favorite-off">{% call icons::icon("favorite") %}{% endcall %}</span>
+                <span class="viewer__favorite-on">{% call icons::icon("favorite", true) %}{% endcall %}</span>
             </button>
             <details class="dropdown dropdown-end" data-component="dropdown" data-testid="viewer-more">
                 <summary class="btn btn-ghost btn-circle" aria-label="More options">{% call icons::icon("more_vert") %}{% endcall %}</summary>
