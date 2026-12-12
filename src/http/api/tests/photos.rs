@@ -1,6 +1,6 @@
 use super::{TestServer, ids};
-use crate::repo::tests::{Dataset, insert_photo, photo};
-use crate::repo::{FavoritesRepo, PhotosRepo};
+use crate::repo::tests::{Dataset, create_test_folder, insert_photo, photo};
+use crate::repo::{FavoritesRepo, FolderPermissionsRepo, PhotosRepo};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -142,6 +142,14 @@ async fn test_move_photos(pool: SqlitePool) {
     let data = Dataset::create(server.pool()).await;
     let alice = server.login("alice").await;
     let (mine, shared_delete) = (data.own_folder, data.shared_delete_folder);
+    let bobs_other = create_test_folder(server.pool(), Some("bob"), "other")
+        .await
+        .id;
+    server
+        .pool()
+        .create_share(bobs_other, Some("alice"), true, false, None)
+        .await
+        .unwrap();
 
     let events = async |photo_id: i64, after: i64| {
         sqlx::query_as::<_, (i64, bool)>(
@@ -160,8 +168,12 @@ async fn test_move_photos(pool: SqlitePool) {
         ("own_1", None, format!("target_folder_id={mine}"), Some(("alice", Some(mine))), vec![(mine, false)]),
         ("own_2", Some("mine"), String::new(), Some(("alice", None)), vec![(mine, true)]),
         ("own_old", None, "make_public=true".to_string(), Some(("", None)), vec![]),
-        ("shared_delete_1", Some("shared-delete"), format!("target_folder_id={mine}"), Some(("alice", Some(mine))),
-            vec![(shared_delete, true), (mine, false)]),
+        // Bob's photo stays Bob's: not into Alice's folders, her own photos or Family
+        ("shared_delete_1", Some("shared-delete"), format!("target_folder_id={mine}"), None, vec![]),
+        ("shared_delete_1", Some("shared-delete"), String::new(), None, vec![]),
+        ("shared_delete_1", Some("shared-delete"), "make_public=true".to_string(), None, vec![]),
+        ("shared_delete_1", Some("shared-delete"), format!("target_folder_id={bobs_other}"),
+            Some(("bob", Some(bobs_other))), vec![(shared_delete, true), (bobs_other, false)]),
         ("shared_1", Some("shared"), format!("target_folder_id={mine}"), None, vec![]),
     ];
     for (name, folder_name, query, moved, expected_events) in cases {

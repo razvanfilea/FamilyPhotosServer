@@ -65,6 +65,20 @@ async fn move_photos(
         else {
             continue;
         };
+        // Someone else's photo stays theirs: it can only go to another of their folders
+        let others_photo = pf
+            .photo
+            .user_id
+            .as_ref()
+            .is_some_and(|photo_owner| *photo_owner != user.id);
+        if others_photo && pf.photo.user_id != owner_id {
+            warn!(
+                user = user.id,
+                photo_id, "Can't move someone else's photo out of their folders"
+            );
+            continue;
+        }
+
         let source_path = pf.partial_path();
         let mut photo = pf.photo;
 
