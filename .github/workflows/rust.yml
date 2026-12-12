@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           # node:sqlite (used by the harness to create databases) needs Node 22.13+
-          node-version: 24
+          node-version: 26
       - name: Install ImageMagick and ffmpeg
         run: sudo apt-get update && sudo apt-get install -y imagemagick ffmpeg
       # Ubuntu's ImageMagick 6 has no `magick` binary
