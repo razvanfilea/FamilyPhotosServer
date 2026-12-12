@@ -63,6 +63,24 @@ pub const CACHE_IMMUTABLE: &str = "private, max-age=31536000, immutable";
 pub const CACHE_RENDITION: &str = "private, max-age=604800";
 pub const CACHE_NO_STORE: &str = "no-store";
 
+/// Stored files are whatever was uploaded, so opened on their own they must never run scripts in
+/// this origin, whatever their name says
+const FILE_CONTENT_SECURITY_POLICY: &str =
+    "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox";
+
+/// The type a stored file is served as: media keeps the type of its extension, anything else is
+/// an opaque download, so that a browser never treats it as a page or a script
+fn served_mime(file_name: &str) -> (mime_guess::Mime, bool) {
+    let mime = mime_guess::from_path(file_name).first_or_octet_stream();
+    let is_media = matches!(mime.type_().as_str(), "image" | "video" | "audio")
+        || mime.essence_str() == "application/vnd.android.package-archive";
+    if is_media {
+        (mime, true)
+    } else {
+        (mime_guess::mime::APPLICATION_OCTET_STREAM, false)
+    }
+}
+
 pub async fn file_to_response(
     path: &std::path::Path,
     method: &Method,
@@ -110,18 +128,20 @@ pub async fn file_to_response(
             .expect("File must have a name")
             .to_string_lossy()
     });
-    let mime = mime_guess::from_path(file_name.as_ref())
-        .first_or_octet_stream()
-        .to_string();
+    let (mime, is_media) = served_mime(&file_name);
     headers.insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_str(&mime)
+        HeaderValue::from_str(mime.as_ref())
             .unwrap_or(HeaderValue::from_static("application/octet-stream")),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(FILE_CONTENT_SECURITY_POLICY),
     );
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     headers.insert(
         header::CONTENT_DISPOSITION,
-        HeaderValue::from_str(&content_disposition(options.inline, &file_name))
+        HeaderValue::from_str(&content_disposition(options.inline && is_media, &file_name))
             .expect("Content-Disposition must be valid"),
     );
 

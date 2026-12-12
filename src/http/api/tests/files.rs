@@ -155,3 +155,42 @@ async fn test_preview_and_screen(pool: SqlitePool) {
     assert!(!preview_path.exists());
     assert!(!screen_path.exists());
 }
+
+#[sqlx::test]
+async fn test_stored_files_never_run_scripts(pool: SqlitePool) {
+    let server = TestServer::new(pool).await;
+    let alice = server.login("alice").await;
+    for (name, content_type, disposition) in [
+        ("page.html", "application/octet-stream", "attachment"),
+        ("script.js", "application/octet-stream", "attachment"),
+        ("notes.txt", "application/octet-stream", "attachment"),
+        ("drawing.svg", "image/svg+xml", "inline"),
+        ("beach.jpg", "image/jpeg", "inline"),
+        ("clip.mp4", "video/mp4", "inline"),
+    ] {
+        let photo = insert_photo(server.pool(), photo(Some("alice"), name)).await;
+        server.write_file(&photo, None, b"<script>alert(1)</script>");
+        for uri in [
+            format!("/api/download/{}?inline=1", photo.id),
+            format!("/api/preview/{}", photo.id),
+        ] {
+            let response = alice.get(&uri).await.assert_status(StatusCode::OK);
+            assert_eq!(
+                response.header(header::CONTENT_TYPE),
+                content_type,
+                "{uri} {name}"
+            );
+            assert!(
+                response
+                    .header(header::CONTENT_DISPOSITION)
+                    .starts_with(disposition),
+                "{uri} {name}"
+            );
+            let csp = response.header(header::CONTENT_SECURITY_POLICY);
+            assert!(
+                csp.contains("sandbox") && csp.contains("default-src 'none'"),
+                "{uri} {name}"
+            );
+        }
+    }
+}
