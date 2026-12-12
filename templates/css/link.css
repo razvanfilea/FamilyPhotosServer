@@ -1,0 +1,25 @@
+/* The page of a link share: the folder's grid without the shell's navigation */
+
+@layer components {
+    .fp-link-page {
+        min-height: 100dvh;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    /* On phones the title wraps below, so this row is only as tall as its button */
+    .fp-link-page .fp-topbar__actions {
+        min-height: 3.5rem;
+        padding-right: 0.5rem;
+
+        @variant md {
+            min-height: 0;
+            padding-right: 0;
+        }
+    }
+
+    .fp-link-page__logo {
+        flex: none;
+        margin-right: 0.5rem;
+        border-radius: 0.5rem;
+    }
+}

@@ -16,6 +16,7 @@ mod favorites;
 mod folders;
 pub mod grid;
 mod large_files;
+mod link;
 mod settings;
 mod sharing;
 mod shortcuts;
@@ -64,6 +65,14 @@ pub fn router(app_state: AppStateRef) -> Router {
             post(sharing::add_member),
         )
         .route(
+            "/ui/sharing/folder/{folder_id}/links",
+            post(sharing::create_link),
+        )
+        .route(
+            "/ui/sharing/link/{share_id}",
+            axum::routing::delete(sharing::remove_link),
+        )
+        .route(
             "/ui/sharing/share/{share_id}/permission",
             post(sharing::set_permission),
         )
@@ -90,20 +99,28 @@ pub fn router(app_state: AppStateRef) -> Router {
             get(destination_picker::picker_fragment),
         )
         .route("/ui/dialogs/move", get(destination_picker::move_dialog))
-        .route("/ui/grid/month", get(grid::month_page))
-        .route("/ui/grid/month-picker", get(grid::month_picker))
         .route("/ui/viewer/info/{photo_id}", get(viewer::info_panel))
         .route("/ui/trash/deletable-ids", get(trash::deletable_ids))
         .route_layer(middleware::from_fn(fragments::require_login))
         .route_layer(middleware::from_fn(fragments::same_origin_writes));
 
+    let context_fragments_router = Router::new()
+        .route("/ui/grid/month", get(grid::month_page))
+        .route("/ui/grid/month-picker", get(grid::month_picker))
+        .route_layer(middleware::from_fn(fragments::require_login_unless_link));
+
     let unauthenticated_router = Router::new()
         .route("/login", get(user::login_page))
-        .route("/folder/{folder_id}", get(folders::legacy_folder_redirect));
+        .route("/folder/{folder_id}", get(folders::legacy_folder_redirect))
+        .route(
+            "/s/{token}",
+            get(link::link_page).layer(middleware::from_fn(crate::http::api::links::link_headers)),
+        );
 
     Router::new()
         .merge(pages_router)
         .merge(fragments_router)
+        .merge(context_fragments_router)
         .merge(unauthenticated_router)
         .with_state(app_state)
 }

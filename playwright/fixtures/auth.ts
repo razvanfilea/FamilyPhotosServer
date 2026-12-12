@@ -2,7 +2,7 @@ import { test as base, expect, type Browser, type Page, type TestInfo } from '@p
 import { USERS } from '../harness/users.mjs';
 import { storageStatePath } from '../harness/run';
 
-export type UserId = 'alice' | 'bob' | 'carol' | 'dave' | 'erin' | 'frank' | 'grace' | 'hank' | 'heidi' | 'ivan' | 'judy';
+export type UserId = 'alice' | 'bob' | 'carol' | 'dave' | 'erin' | 'frank' | 'grace' | 'hank' | 'heidi' | 'ivan' | 'judy' | 'kim';
 
 export function user(id: UserId) {
     return USERS.find((u) => u.id === id)!;
@@ -31,7 +31,7 @@ export async function gotoReady(page: Page, url: string) {
 }
 
 /** A page in a new context of the current project's device, logged in with the user's saved session. */
-async function userPage(browser: Browser, testInfo: TestInfo, id: UserId) {
+export async function userPage(browser: Browser, testInfo: TestInfo, id: UserId) {
     const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL } = testInfo.project.use;
     const context = await browser.newContext({
         viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL, serviceWorkers: 'block',

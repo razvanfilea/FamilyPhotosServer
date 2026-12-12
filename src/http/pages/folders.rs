@@ -310,7 +310,8 @@ impl FolderPageView {
                 String::new()
             },
             can_edit,
-            can_share: card.folder_type == FolderType::Personal,
+            // Members of a Family folder can't add members, but they manage its links
+            can_share: card.folder_type != FolderType::Shared,
             can_view_access: card.folder_type == FolderType::Shared,
             can_delete: can_edit && card.photo_count == 0,
             can_delete_photos: card.can_delete,

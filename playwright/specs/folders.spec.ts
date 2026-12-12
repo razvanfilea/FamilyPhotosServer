@@ -125,8 +125,8 @@ test.describe('folder management', () => {
         await expect(page.getByTestId('folder-title')).toHaveText(newName);
         await expect(page).toHaveTitle(`${newName} - Family Photos`);
         await expect(page.getByTestId('folder-badge')).toContainText('Family');
-        // Public folders can't be shared
-        await expect(page.getByTestId('folder-share')).toHaveCount(0);
+        // Public folders are only shared through links
+        await expect(page.getByTestId('folder-share')).toBeVisible();
 
         await page.getByTestId('folder-edit').click();
         await page.getByTestId('folder-visibility-personal').check();

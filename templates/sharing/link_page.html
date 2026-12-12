@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% import "macros/icons.html" as icons %}
+{% import "grid/macros.html" as grids %}
+
+{# The page of a link share (`pages::link::link_page`), for anyone with the link: no navigation, no
+   selection, and the viewer only shows, downloads and shares (its guest mode, from the `link:` context). #}
+
+{% block title %}{{ folder_name }} - Family Photos{% endblock %}
+{% block body_class %}fp-link-body{% endblock %}
+
+{% block body %}
+<a class="fp-skip-link" href="#main">Skip to content</a>
+
+<div class="fp-link-page" data-testid="link-page">
+    <header class="fp-topbar" data-testid="topbar">
+        <div class="fp-topbar__title">
+            <div class="fp-folder-title">
+                <img src="/assets/fav/icon-192.png" alt="Family Photos" width="32" height="32" class="fp-link-page__logo">
+                <div class="fp-folder-title__text">
+                    <h1 class="fp-topbar__heading" data-testid="link-title">{{ folder_name }}</h1>
+                    <div class="fp-folder-title__badges">
+                        <span class="fp-pill" data-testid="link-count">{{ count_label }}</span>
+                        {%- if let Some(owner) = owner_name %}
+                        <span class="fp-pill" data-testid="link-owner">{% call icons::icon("person") %}{% endcall %}Shared by {{ owner }}</span>
+                        {%- endif %}
+                        {%- if let Some(expiry) = expiry_label %}
+                        <span class="fp-pill" data-testid="link-expiry">{{ expiry }}</span>
+                        {%- endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="fp-topbar__actions">
+            {% call grids::zoom_controls(grid.zoom) %}{% endcall %}
+            <a class="btn btn-primary btn-sm" data-component="open-in-app" hidden data-testid="link-open-app">
+                {% call icons::icon("open_in_new") %}{% endcall %} Open in the app
+            </a>
+        </div>
+    </header>
+
+    <main id="main" class="fp-main" tabindex="-1">
+        {% call grids::grid_empty(grid, "photo_library", "No photos here yet", "") %}{% endcall %}
+        {% call grids::photo_grid(grid) %}{% endcall %}
+    </main>
+</div>
+
+{% include "viewer/root.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/assets/js/pages/link.js"></script>
+{% endblock %}

@@ -1,5 +1,4 @@
 use crate::http::AppStateRef;
-use crate::http::auth::AuthenticatedUser;
 use crate::http::context::{ContextQuery, PhotoListContext, is_valid_month};
 use crate::http::error::{HttpError, HttpResult};
 use crate::http::prefs::Prefs;
@@ -47,6 +46,8 @@ impl SectionView {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GridView {
     pub context_key: String,
+    pub media_base: String,
+    pub selectable: bool,
     pub flat: bool,
     pub zoom: u8,
     pub sections: Vec<SectionView>,
@@ -87,8 +88,13 @@ fn build_tiles(
         .zip(first_index..)
         .map(|(context_photo, index)| {
             let badge = tile_badge(ctx, &context_photo.photo, now);
+            let mut photo =
+                PhotoTileView::from_photo(&context_photo.photo, context_photo.deletable);
+            if ctx.is_link() {
+                photo.owner.clear();
+            }
             TileView {
-                photo: PhotoTileView::from_photo(&context_photo.photo, context_photo.deletable),
+                photo,
                 index,
                 badge_kind: if badge.as_ref().is_some_and(|badge| badge.error) {
                     "error"
@@ -169,6 +175,8 @@ pub async fn build_grid_view(
 
     Ok(GridView {
         context_key: ctx.key(),
+        media_base: ctx.media_base(),
+        selectable: !ctx.is_link(),
         flat,
         zoom: prefs.zoom,
         sections,
@@ -179,6 +187,7 @@ pub async fn build_grid_view(
 #[derive(Template)]
 #[template(path = "grid/month_page.html")]
 struct MonthPageTemplate {
+    media_base: String,
     tiles: Vec<TileView>,
     next_offset: Option<i64>,
 }
@@ -192,10 +201,11 @@ pub struct MonthPageQuery {
 
 pub async fn month_page(
     State(state): State<AppStateRef>,
-    AuthenticatedUser(user): AuthenticatedUser,
-    ContextQuery(ctx): ContextQuery,
+    context: ContextQuery,
     Query(query): Query<MonthPageQuery>,
 ) -> HttpResult<Response> {
+    let me = context.user_id();
+    let ctx = context.0;
     if query.offset < 0 {
         return Err(HttpError::BadRequest("Invalid offset".to_string()));
     }
@@ -214,16 +224,17 @@ pub async fn month_page(
 
     // The section's first index and size are recomputed here, never taken from the client
     let (start_index, count) = match month.as_deref() {
-        Some(month) => tx.context_month_bounds(&user.id, &ctx, month).await?,
-        None => (0, tx.context_count(&user.id, &ctx).await?),
+        Some(month) => tx.context_month_bounds(me, &ctx, month).await?,
+        None => (0, tx.context_count(me, &ctx).await?),
     };
 
     let photos = tx
-        .context_month_page(&user.id, &ctx, month.as_deref(), query.offset, PAGE_SIZE)
+        .context_month_page(me, &ctx, month.as_deref(), query.offset, PAGE_SIZE)
         .await?;
     let loaded_until = query.offset + photos.len() as i64;
 
     MonthPageTemplate {
+        media_base: ctx.media_base(),
         tiles: build_tiles(
             &ctx,
             &photos,
@@ -245,21 +256,23 @@ struct MonthPickerRow {
 #[derive(Template)]
 #[template(path = "grid/month_picker.html")]
 struct MonthPickerTemplate {
+    media_base: String,
     rows: Vec<MonthPickerRow>,
 }
 
 pub async fn month_picker(
     State(state): State<AppStateRef>,
-    AuthenticatedUser(user): AuthenticatedUser,
-    ContextQuery(ctx): ContextQuery,
+    context: ContextQuery,
 ) -> HttpResult<Response> {
+    let me = context.user_id();
+    let ctx = context.0;
     if !ctx.is_month_sectioned() {
         return Err(HttpError::BadRequest("This list has no months".to_string()));
     }
 
     let rows = state
         .read_pool
-        .context_month_covers(&user.id, &ctx)
+        .context_month_covers(me, &ctx)
         .await?
         .into_iter()
         .map(|summary| MonthPickerRow {
@@ -270,7 +283,11 @@ pub async fn month_picker(
         })
         .collect();
 
-    MonthPickerTemplate { rows }.try_into_response()
+    MonthPickerTemplate {
+        media_base: ctx.media_base(),
+        rows,
+    }
+    .try_into_response()
 }
 
 #[cfg(test)]

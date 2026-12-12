@@ -11,8 +11,9 @@ const SEEK_MAX = 1000;
  * @param {HTMLTemplateElement} template `[data-template="video"]` of the viewer root
  * @param {{id: number}} photo
  * @param {Record<string, string>} strings
+ * @param {string} media the base of the photo's URLs (`mediaBase` of core/media.js)
  */
-export function createVideo(template, photo, strings) {
+export function createVideo(template, photo, strings, media) {
     const element = /** @type {HTMLElement} */ (template.content.firstElementChild.cloneNode(true));
     const part = (name) => element.querySelector(`[data-video="${name}"]`);
     /** @type {HTMLVideoElement} */
@@ -24,8 +25,8 @@ export function createVideo(template, photo, strings) {
     const error = part('error');
     let seeking = false;
 
-    video.poster = `/api/preview/${photo.id}`;
-    part('download').href = `/api/download/${photo.id}`;
+    video.poster = `${media}/preview/${photo.id}`;
+    part('download').href = `${media}/download/${photo.id}`;
 
     const duration = () => (Number.isFinite(video.duration) ? video.duration : 0);
 
@@ -98,7 +99,7 @@ export function createVideo(template, photo, strings) {
         video,
         /** Starts loading the metadata (and the poster); called for the current photo and its neighbours */
         load() {
-            if (!video.getAttribute('src')) video.src = `/api/download/${photo.id}?inline=1`;
+            if (!video.getAttribute('src')) video.src = `${media}/download/${photo.id}?inline=1`;
         },
         toggle,
         seekBy,

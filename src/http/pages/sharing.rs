@@ -34,6 +34,15 @@ struct MemberView {
 }
 
 #[derive(Debug, Clone)]
+struct LinkView {
+    share_id: i64,
+    path: String,
+    created_label: String,
+    expiry_label: String,
+    expired: bool,
+}
+
+#[derive(Debug, Clone)]
 struct UserView {
     id: String,
     display_name: String,
@@ -46,8 +55,10 @@ struct SharingDialogTemplate {
     folder_name: String,
     is_public: bool,
     can_modify: bool,
+    can_manage_links: bool,
     owner_name: String,
     members: Vec<MemberView>,
+    links: Vec<LinkView>,
     active_member_count: usize,
     addable: Vec<UserView>,
     today: String,
@@ -64,6 +75,25 @@ fn permission_of(can_upload: bool, can_delete: bool) -> (&'static str, &'static 
 
 fn share_expired(expires_at: OffsetDateTime, now: OffsetDateTime) -> bool {
     expires_at.unix_timestamp() <= now.unix_timestamp()
+}
+
+fn link_view(share: &FolderPermission, token: &str, now: OffsetDateTime) -> LinkView {
+    let expired = share
+        .expires_at
+        .is_some_and(|expires_at| share_expired(expires_at, now));
+    LinkView {
+        share_id: share.id,
+        path: format!("/s/{token}"),
+        created_label: format!("Created {}", format_date(share.created_at, DateStyle::Day)),
+        expiry_label: match share.expires_at {
+            Some(expires_at) if expired => {
+                format!("Expired {}", format_date(expires_at, DateStyle::Day))
+            }
+            Some(expires_at) => format!("Expires {}", format_date(expires_at, DateStyle::Day)),
+            None => "No expiry".to_string(),
+        },
+        expired,
+    }
 }
 
 fn member_view(
@@ -118,6 +148,18 @@ async fn render_dialog(
     let users: HashMap<&str, &User> = all_users.iter().map(|u| (u.id.as_str(), u)).collect();
 
     let now = OffsetDateTime::now_utc();
+    // Whoever manages the folder's sharing manages its links; the people it is shared with never
+    // see them (the tokens are the links)
+    let can_manage_links = card.folder_type != FolderType::Shared;
+    let links = if can_manage_links {
+        shares
+            .iter()
+            .filter(|share| share.grantee_id.is_none())
+            .filter_map(|share| Some(link_view(share, share.token.as_deref()?, now)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let members: Vec<MemberView> = shares
         .into_iter()
         .filter_map(|share| {
@@ -152,9 +194,11 @@ async fn render_dialog(
         folder_name: card.name,
         is_public: card.owner_id.is_none(),
         can_modify: card.folder_type == FolderType::Personal,
+        can_manage_links,
         owner_name,
         active_member_count: members.iter().filter(|m| !m.expired).count(),
         members,
+        links,
         addable,
         today: now.date().to_string(),
     }
@@ -235,6 +279,72 @@ pub async fn add_member(
     )
     .await?;
     changed(state, &user, folder_id, None, "Member added").await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateLinkForm {
+    #[serde(default)]
+    expiry: String,
+    #[serde(default)]
+    expiry_date: String,
+}
+
+pub async fn create_link(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppStateRef>,
+    Path(folder_id): Path<i64>,
+    Form(form): Form<CreateLinkForm>,
+) -> HttpResult<Response> {
+    let expires_at =
+        parse_expiry(&form.expiry, &form.expiry_date, OffsetDateTime::now_utc())?.flatten();
+    create_share_for(
+        state,
+        &user,
+        CreateShareRequest {
+            folder_id,
+            grantee_id: None,
+            can_upload: false,
+            can_delete: false,
+            expires_at,
+        },
+    )
+    .await?;
+    changed(state, &user, folder_id, None, "Link created").await
+}
+
+/// A link of a folder whose sharing the user manages: their own, or a Family folder
+async fn managed_link_folder(state: AppStateRef, user: &User, share_id: i64) -> HttpResult<i64> {
+    let folder = state
+        .read_pool
+        .get_folder_by_share_id(share_id)
+        .await?
+        .filter(|folder| {
+            folder
+                .owner_id
+                .as_deref()
+                .is_none_or(|owner_id| owner_id == user.id)
+        })
+        .ok_or(HttpError::NotFound)?;
+    let is_link = state
+        .read_pool
+        .get_shares_for_folder(folder.id)
+        .await?
+        .iter()
+        .any(|share| share.id == share_id && share.grantee_id.is_none());
+    if !is_link {
+        return Err(HttpError::NotFound);
+    }
+    Ok(folder.id)
+}
+
+pub async fn remove_link(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppStateRef>,
+    Path(share_id): Path<i64>,
+) -> HttpResult<Response> {
+    let folder_id = managed_link_folder(state, &user, share_id).await?;
+    revoke_share_for(state, &user, share_id).await?;
+    changed(state, &user, folder_id, None, "Link removed").await
 }
 
 #[derive(Debug, Deserialize)]

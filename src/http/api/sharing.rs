@@ -7,7 +7,7 @@ use axum::{
     routing::{delete, get, post, put},
 };
 
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 use tracing::info;
 
 use crate::http::error::{HttpError, HttpResult, is_unique_violation};
@@ -55,20 +55,45 @@ async fn list_folder_shares(
     };
 
     let shares = tx.get_shares_for_folder(folder_id).await?;
+    // The people a folder is shared with don't see its links: the tokens are the links
+    let can_manage_links = folder.owner_id.is_none_or(|owner_id| owner_id == user.id);
     let folder_map = HashMap::from([(folder_id, folder.name)]);
     let responses: Vec<ShareResponse> = shares
         .into_iter()
+        .filter(|s| can_manage_links || s.grantee_id.is_some())
         .map(|s| ShareResponse::from_permission(s, &folder_map))
         .collect();
 
     Ok(Json(responses))
 }
 
-fn ensure_in_the_future(expires_at: OffsetDateTime) -> HttpResult<()> {
-    if expires_at <= OffsetDateTime::now_utc() {
+const MAX_UPLOAD_LINK_DAYS: i64 = 90;
+
+/// Links may never delete, and a link that can upload must expire within the cap
+fn check_share(
+    is_link: bool,
+    can_upload: bool,
+    can_delete: bool,
+    expires_at: Option<OffsetDateTime>,
+) -> HttpResult<()> {
+    let now = OffsetDateTime::now_utc();
+    if expires_at.is_some_and(|expires_at| expires_at <= now) {
         return Err(HttpError::BadRequest(
             "Expiry must be in the future".to_string(),
         ));
+    }
+    if is_link && can_delete {
+        return Err(HttpError::BadRequest(
+            "Links can't delete photos".to_string(),
+        ));
+    }
+    if is_link && can_upload {
+        let latest = now + Duration::days(MAX_UPLOAD_LINK_DAYS);
+        if expires_at.is_none_or(|expires_at| expires_at > latest) {
+            return Err(HttpError::BadRequest(format!(
+                "Links that can upload must expire within {MAX_UPLOAD_LINK_DAYS} days"
+            )));
+        }
     }
     Ok(())
 }
@@ -86,9 +111,12 @@ pub(crate) async fn create_share_for(
     user: &User,
     request: CreateShareRequest,
 ) -> HttpResult<ShareResponse> {
-    if let Some(expires_at) = request.expires_at {
-        ensure_in_the_future(expires_at)?;
-    }
+    check_share(
+        request.grantee_id.is_none(),
+        request.can_upload,
+        request.can_delete,
+        request.expires_at,
+    )?;
 
     let mut tx = state.write_pool.begin().await?;
 
@@ -160,15 +188,33 @@ pub(crate) async fn update_share_for(
     let new_expiry = match request.expires_at {
         None => None,
         Some(None) => Some(None),
-        Some(Some(unix)) => {
-            let expires_at = OffsetDateTime::from_unix_timestamp(unix)
-                .map_err(|_| HttpError::BadRequest("Invalid expiry".to_string()))?;
-            ensure_in_the_future(expires_at)?;
-            Some(Some(expires_at))
-        }
+        Some(Some(unix)) => Some(Some(
+            OffsetDateTime::from_unix_timestamp(unix)
+                .map_err(|_| HttpError::BadRequest("Invalid expiry".to_string()))?,
+        )),
     };
 
     let mut tx = state.write_pool.begin().await?;
+    let Some(folder) = tx.get_folder_by_share_id(share_id).await? else {
+        return Err(HttpError::NotFound);
+    };
+    if folder.owner_id.is_some_and(|owner_id| owner_id != user.id) {
+        return Err(HttpError::NotFound);
+    }
+    let current = tx
+        .get_shares_for_folder(folder.id)
+        .await?
+        .into_iter()
+        .find(|share| share.id == share_id)
+        .ok_or(HttpError::NotFound)?;
+    // Checked as the share will be once updated, so an upload link can't drop its expiry
+    check_share(
+        current.grantee_id.is_none(),
+        request.can_upload,
+        request.can_delete,
+        new_expiry.unwrap_or(current.expires_at),
+    )?;
+
     let Some(mut share) = tx
         .as_mut()
         .update_share(share_id, &user.id, request.can_upload, request.can_delete)
@@ -183,13 +229,6 @@ pub(crate) async fn update_share_for(
             .set_share_expiry(share_id, &user.id, expires_at)
             .await?
             .ok_or(HttpError::NotFound)?;
-    }
-
-    let Some(folder) = tx.get_accessible_folder(&user.id, share.folder_id).await? else {
-        return Err(HttpError::NotFound);
-    };
-    if folder.owner_id.is_some_and(|owner_id| owner_id != user.id) {
-        return Err(HttpError::NotFound);
     }
 
     tx.commit().await?;

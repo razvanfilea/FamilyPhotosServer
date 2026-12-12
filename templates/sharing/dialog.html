@@ -129,6 +129,53 @@
     </details>
     {%- endif %}
 
+    {%- if can_manage_links %}
+    <h3 class="fp-sharing__heading">Links</h3>
+    <p class="fp-sharing__detail">Anyone with a link can see and download this folder's photos, without an account.</p>
+    <ul class="fp-sharing__list" role="list">
+        {%- for link in links %}
+        <li class="fp-sharing__member" data-testid="sharing-link">
+            <div class="fp-sharing__row">
+                <span class="fp-sharing__link-icon" aria-hidden="true">{% call icons::icon("link") %}{% endcall %}</span>
+                <div class="fp-sharing__who">
+                    <span class="fp-sharing__name" data-role="link-url" data-path="{{ link.path }}" data-testid="sharing-link-url">{{ link.path }}</span>
+                    <span class="fp-sharing__detail">{{ link.created_label }} · <span{% if link.expired %} class="text-error"{% endif %} data-testid="sharing-link-expiry">{{ link.expiry_label }}</span></span>
+                </div>
+                <button type="button" class="btn btn-ghost btn-circle" data-action="copy-link" aria-label="Copy link"
+                        data-testid="sharing-link-copy">{% call icons::icon("content_copy") %}{% endcall %}</button>
+                <button type="button" class="btn btn-ghost btn-circle" data-action="remove" aria-label="Remove link"
+                        data-testid="sharing-link-remove">{% call icons::icon("delete") %}{% endcall %}</button>
+            </div>
+            <div class="fp-member-menu fp-member-menu__confirm" data-role="confirm-remove" hidden>
+                <p>Remove this link? It stops working at once.</p>
+                <div class="flex gap-2 justify-end">
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="cancel-remove">Cancel</button>
+                    <button type="button" class="btn btn-error btn-sm" data-action="confirm-remove"
+                            hx-delete="/ui/sharing/link/{{ link.share_id }}"
+                            data-testid="sharing-link-remove-confirm">Remove</button>
+                </div>
+            </div>
+        </li>
+        {%- endfor %}
+    </ul>
+    <details class="fp-sharing__add" data-role="add-link">
+        <summary class="fp-sharing__row fp-sharing__add-toggle" data-testid="sharing-link-add">
+            {% call icons::icon("add_link", false, "text-primary") %}{% endcall %}
+            <span class="fp-sharing__name">Create link</span>
+        </summary>
+        <form class="fp-sharing__add-panel" hx-post="/ui/sharing/folder/{{ folder_id }}/links" novalidate>
+            <div class="fp-field" data-role="expiry-field">
+                {% call expiry_select("link", "", "sharing-link-expiry-select") %}{% endcall %}
+                <div class="flex gap-2" data-role="custom-expiry" hidden>
+                    <input type="date" name="expiry_date" class="input input-bordered input-sm grow" min="{{ today }}"
+                           aria-label="Expiry date" data-role="expiry-date" data-testid="sharing-link-expiry-date">
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm self-end" data-testid="sharing-link-create">Create link</button>
+        </form>
+    </details>
+    {%- endif %}
+
     <div class="modal-action">
         <button type="button" class="btn btn-primary" data-dialog-close data-testid="sharing-close">Done</button>
     </div>

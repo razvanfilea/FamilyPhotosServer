@@ -6,7 +6,7 @@
    (see `build_grid_view`). The behaviour comes from `assets/js/grid/index.js`, which the page must
    load. #}
 {% macro photo_grid(grid) -%}
-<div id="photo-grid" class="photo-grid" data-component="photo-grid grid-selection" data-context="{{ grid.context_key }}"
+<div id="photo-grid" class="photo-grid{% if !grid.selectable %} photo-grid--view-only{% endif %}" data-component="photo-grid{% if grid.selectable %} grid-selection{% endif %}" data-context="{{ grid.context_key }}"
      data-zoom="{{ grid.zoom }}" data-total="{{ grid.total }}" data-testid="photo-grid">
     {%- for section in grid.sections %}
     {%- if grid.flat %}
@@ -18,10 +18,12 @@
     <section class="month" id="m-{{ month }}" data-month="{{ month }}" data-count="{{ section.count }}" data-start-index="{{ section.start_index }}" data-label="{{ section.label_with_year }}" data-loaded="{{ !section.tiles.is_empty() }}" aria-labelledby="m-{{ month }}-h" data-testid="month-section">
         <header class="month__header">
             <h2 id="m-{{ month }}-h" class="month__title" data-testid="month-title">{{ section.label }}</h2>
+            {%- if grid.selectable %}
             <button type="button" class="month__button month__select" data-action="month-select" data-testid="month-select" aria-pressed="false" aria-label="Select all photos from {{ section.label_with_year }}">
                 <span class="month__select-off">{% call icons::icon("radio_button_unchecked") %}{% endcall %}</span>
                 <span class="month__select-on">{% call icons::icon("check_circle", true) %}{% endcall %}</span>
             </button>
+            {%- endif %}
             {%- if grid.sections.len() > 2 %}
             <button type="button" class="month__button" data-action="month-picker" data-testid="month-picker-open" aria-label="Choose a month" aria-haspopup="dialog" hx-get="/ui/grid/month-picker?ctx={{ grid.context_key }}" hx-target="#app-dialog-content" hx-swap="innerHTML">
                 {%- call icons::icon("calendar_month") %}{% endcall -%}
@@ -31,7 +33,7 @@
     {%- endif %}
         <div class="month__grid" style="--count: {{ section.count }}">
             {%- for tile in section.tiles %}
-            {% call photo::photo_tile(tile.photo, tile.index, tile.badge, tile.badge_kind) %}{% endcall %}
+            {% call photo::photo_tile(tile.photo, tile.index, tile.badge, tile.badge_kind, grid.media_base) %}{% endcall %}
             {%- endfor %}
             {%- if let Some(next_offset) = section.next_offset() %}
             <div class="month__more" data-next-offset="{{ next_offset }}"></div>

@@ -6,6 +6,7 @@
 @import './css/viewer.css';
 @import './css/upload.css';
 @import './css/login.css';
+@import './css/link.css';
 
 @source "./**/*.html";
 @source "../assets/js/**/*.js";

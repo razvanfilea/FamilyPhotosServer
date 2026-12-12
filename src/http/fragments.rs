@@ -27,6 +27,19 @@ pub async fn require_login(auth: AuthSession, request: Request, next: Next) -> R
     (StatusCode::UNAUTHORIZED, headers).into_response()
 }
 
+/// [`require_login`] for the fragment routes taking a [`crate::http::context::ContextQuery`], which
+/// guests with a link may read
+pub async fn require_login_unless_link(
+    auth: AuthSession,
+    request: Request,
+    next: Next,
+) -> Response {
+    if crate::http::context::has_link_context(request.uri().query()) {
+        return next.run(request).await;
+    }
+    require_login(auth, request, next).await
+}
+
 pub fn login_url(next: Option<&str>) -> String {
     match next.and_then(safe_redirect_path) {
         Some(next) if next != "/" => {

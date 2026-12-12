@@ -1,3 +1,4 @@
+use crate::model::folder_permission::{LinkShare, LinkToken};
 use crate::model::{folder::Folder, folder_permission::FolderPermission};
 use sqlx::{SqliteExecutor, query_as};
 use time::OffsetDateTime;
@@ -8,6 +9,23 @@ pub trait FolderPermissionsRepo<'c>: SqliteExecutor<'c> {
         query_as!(
             FolderPermission,
             "select * from folder_permissions where token = $1",
+            token
+        )
+        .fetch_optional(self)
+        .await
+    }
+
+    /// The link share with this token, unless it expired
+    async fn get_link(self, token: LinkToken) -> sqlx::Result<Option<LinkShare>> {
+        let token = token.to_string();
+        query_as!(
+            LinkShare,
+            r#"select f.name as "folder_name!", f.owner_id,
+                fp.expires_at as "expires_at?"
+            from folder_permissions fp
+            inner join folders f on f.id = fp.folder_id
+            where fp.token = $1 and fp.grantee_id is null
+                and (fp.expires_at is null or datetime(fp.expires_at) > datetime('now'))"#,
             token
         )
         .fetch_optional(self)

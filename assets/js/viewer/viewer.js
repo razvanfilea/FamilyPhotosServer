@@ -5,6 +5,8 @@
 //
 // Opened by `fp:photo-activate` (grid tiles, memory cards) unless the event is cancelled, by a
 // deep link (`data-initial-photo`), or by `openViewer()` from `./index.js`.
+//
+// In a link share's context the guests only view, download and share: no favorites, details or changes.
 
 import { register } from '../core/registry.js';
 import { ApiError, api, getJson, isAbortError, postJson } from '../core/api.js';
@@ -24,6 +26,7 @@ import { createInfoPanel } from './info.js';
 import { openDeleteDialog } from './delete-dialog.js';
 import { SWIPE_CLOSE_DISTANCE, VELOCITY_WINDOW, fitContain, hasExtension, releaseVelocity, swipeOutcome } from './math.js';
 import { reducedMotion } from '../core/dom.js';
+import { isLinkContext, mediaBase } from '../core/media.js';
 
 const SCOPE = 'viewer';
 /** Mouse inactivity after which the bars hide (desktop) */
@@ -97,6 +100,8 @@ register('viewer', (root) => {
     const current = () => (source && currentId !== null ? source.get(source.indexOf(currentId)) : undefined);
     const currentIndex = () => (source && currentId !== null ? source.indexOf(currentId) : -1);
     const isTrash = () => contextKey === 'trash';
+    const isLink = () => isLinkContext(contextKey);
+    const media = () => mediaBase(contextKey);
     const isOwnOrPublic = (photo) => photo.user_id === null || photo.user_id === userId;
 
     // ---------- Chrome (bars, arrows, video controls) ----------
@@ -182,7 +187,7 @@ register('viewer', (root) => {
             loadOriginal() {
                 if (slide.original || !hasExtension(/** @type {{name?: string}} */ (slide.photo).name ?? '', imageExtensions)) return;
                 slide.original = addLayer(frame, 'viewer-slide__layer viewer-slide__original',
-                    `/api/download/${slide.id}?inline=1`, { onReady: useImage });
+                    `${media()}/download/${slide.id}?inline=1`, { onReady: useImage });
             },
             destroy() {
                 element.remove();
@@ -211,7 +216,7 @@ register('viewer', (root) => {
             }
         }
 
-        addLayer(frame, 'viewer-slide__layer viewer-slide__preview', `/api/preview/${photo.id}`, {
+        addLayer(frame, 'viewer-slide__layer viewer-slide__preview', `${media()}/preview/${photo.id}`, {
             onReady(image) {
                 // The screen rendition is sharper: keep its size if it came first
                 if (!slide.screen?.classList.contains('is-ready')) useImage(image);
@@ -219,7 +224,7 @@ register('viewer', (root) => {
         });
         slide.startScreen = () => {
             if (slide.screen) return;
-            slide.screen = addLayer(frame, 'viewer-slide__layer viewer-slide__screen', `/api/screen/${slide.id}`, {
+            slide.screen = addLayer(frame, 'viewer-slide__layer viewer-slide__screen', `${media()}/screen/${slide.id}`, {
                 onReady(image) {
                     slide.screenWidth = image.naturalWidth;
                     useImage(image);
@@ -239,7 +244,7 @@ register('viewer', (root) => {
         element.className = 'viewer-slide viewer-slide--video';
         element.dataset.photoId = String(photo.id);
         element.setAttribute('data-testid', 'viewer-slide');
-        const video = createVideo(videoTemplate, photo, strings);
+        const video = createVideo(videoTemplate, photo, strings, media());
         element.append(video.element);
         video.load();
         return {
@@ -321,7 +326,8 @@ register('viewer', (root) => {
     function syncChrome(photo, index) {
         title.textContent = formatDate(photo.created_at, 'viewer');
         const favorite = button('favorite');
-        favorite.hidden = isTrash();
+        favorite.hidden = isTrash() || isLink();
+        button('info').hidden = isLink();
         favorite.setAttribute('aria-pressed', String(photo.is_favorite));
         favorite.setAttribute('aria-label', photo.is_favorite ? strings.removeFavorite : strings.addFavorite);
 
@@ -735,7 +741,7 @@ register('viewer', (root) => {
 
     async function toggleFavorite() {
         const photo = current();
-        if (!photo || isTrash()) return;
+        if (!photo || isTrash() || isLink()) return;
         const favorite = !photo.is_favorite;
         await api(`/api/favorite/${photo.id}`, { method: favorite ? 'POST' : 'DELETE' });
         source?.update(photo.id, { is_favorite: favorite });
@@ -850,7 +856,7 @@ register('viewer', (root) => {
         const photo = current();
         if (!photo) return;
         const link = document.createElement('a');
-        link.href = `/api/download/${photo.id}`;
+        link.href = `${media()}/download/${photo.id}`;
         link.download = photo.name;
         link.hidden = true;
         root.append(link);
@@ -878,7 +884,7 @@ register('viewer', (root) => {
             return;
         }
         try {
-            const response = await fetch(`/api/download/${photo.id}`, { credentials: 'same-origin' });
+            const response = await fetch(`${media()}/download/${photo.id}`, { credentials: 'same-origin' });
             if (!response.ok) throw new ApiError(response.status, t('genericError'));
             const blob = await response.blob();
             await navigator.share({ files: [new File([blob], photo.name, { type: blob.type })] });
@@ -899,7 +905,7 @@ register('viewer', (root) => {
         'delete-forever': () => deleteForeverCurrent().catch(() => {}),
         move: () => moveCurrent().catch(() => {}),
         share,
-        info: () => info.toggle(),
+        info: () => { if (!isLink()) info.toggle(); },
         download,
         'copy-link': copyLink,
     };

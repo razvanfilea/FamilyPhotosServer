@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "select p.*, f.name as \"folder_name: String\"\n            from photos p\n            inner join folders f on f.id = p.folder_id\n            inner join folder_permissions fp on fp.folder_id = p.folder_id\n            where p.id = $1 and p.trashed_on is null\n                and fp.token = $2 and fp.grantee_id is null\n                and (fp.expires_at is null or datetime(fp.expires_at) > datetime('now'))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "photos",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "user_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "photos",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "photos",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 3,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "photos",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "file_size",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "photos",
+            "name": "file_size"
+          }
+        }
+      },
+      {
+        "name": "trashed_on",
+        "ordinal": 5,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "photos",
+            "name": "trashed_on"
+          }
+        }
+      },
+      {
+        "name": "thumb_hash",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "photos",
+            "name": "thumb_hash"
+          }
+        }
+      },
+      {
+        "name": "folder_id",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "photos",
+            "name": "folder_id"
+          }
+        }
+      },
+      {
+        "name": "folder_name: String",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "5ac68d96bcb31bf9d3c708846ef0392806b46a13c239231dbbcf6a26b6aee886"
+}

@@ -401,7 +401,8 @@ async fn test_folder_page_controls_follow_permissions(pool: SqlitePool) {
     let html = carol.get(&format!("/folders/{family}")).await.text();
     assert!(has_testid(&html, "folder-edit") && has_testid(&html, "folder-upload"));
     assert!(has_testid(&html, "folder-delete"));
-    assert!(!has_testid(&html, "folder-share") && !has_testid(&html, "folder-access"));
+    // Sharing a Family folder is only through links
+    assert!(has_testid(&html, "folder-share") && !has_testid(&html, "folder-access"));
     assert!(html.contains("Family<"));
 
     assert_eq!(

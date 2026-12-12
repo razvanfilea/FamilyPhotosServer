@@ -135,6 +135,16 @@ fn push_predicate(qb: &mut QueryBuilder<Sqlite>, me: &str, ctx: &PhotoListContex
                 .push(" = ")
                 .push_bind(years_ago);
         }
+        PhotoListContext::Link(token) => {
+            // Checked by every query, so a removed or expired link shows nothing at once
+            qb.push(
+                "p.folder_id = (select fp.folder_id from folder_permissions fp where fp.token = ",
+            )
+            .push_bind(token.to_string())
+            .push(" and fp.grantee_id is null and ")
+            .push(PERMISSION_NOT_EXPIRED)
+            .push(") and p.trashed_on is null");
+        }
     }
 }
 
@@ -150,7 +160,8 @@ fn order_by(ctx: &PhotoListContext) -> &'static str {
         PhotoListContext::Timeline(_)
         | PhotoListContext::Folder(_)
         | PhotoListContext::Favorites
-        | PhotoListContext::Memories { .. } => "p.created_at desc, p.id desc",
+        | PhotoListContext::Memories { .. }
+        | PhotoListContext::Link(_) => "p.created_at desc, p.id desc",
     }
 }
 
@@ -163,13 +174,18 @@ fn sort_key(ctx: &PhotoListContext) -> (&'static str, bool) {
         PhotoListContext::Timeline(_)
         | PhotoListContext::Folder(_)
         | PhotoListContext::Favorites
-        | PhotoListContext::Memories { .. } => ("created_at", true),
+        | PhotoListContext::Memories { .. }
+        | PhotoListContext::Link(_) => ("created_at", true),
     }
 }
 
 fn push_select_photos(qb: &mut QueryBuilder<Sqlite>, me: &str, ctx: &PhotoListContext) {
     qb.push("select p.*, ");
-    push_access(qb, me, PhotoAccess::Delete);
+    if matches!(ctx, PhotoListContext::Link(_)) {
+        qb.push("false");
+    } else {
+        push_access(qb, me, PhotoAccess::Delete);
+    }
     qb.push(" as deletable");
     push_from_where(qb, me, ctx);
 }
@@ -379,8 +395,8 @@ mod tests {
     use super::*;
     use crate::http::error::HttpError;
     use crate::model::photo_filter::PhotoFilter;
-    use crate::repo::FavoritesRepo;
     use crate::repo::tests::{Dataset, insert_photo, insert_users, photo};
+    use crate::repo::{FavoritesRepo, FolderPermissionsRepo, PhotosRepo};
     use sqlx::SqlitePool;
     use std::collections::HashMap;
     use time::macros::datetime;
@@ -641,6 +657,111 @@ mod tests {
                 assert!(matches!(result, Err(HttpError::NotFound)), "{folder}");
             }
         }
+    }
+
+    async fn create_link(pool: &SqlitePool, folder_id: i64) -> PhotoListContext {
+        let link = pool
+            .create_share(folder_id, None, false, false, None)
+            .await
+            .unwrap();
+        PhotoListContext::Link(link.token.unwrap().parse().unwrap())
+    }
+
+    #[sqlx::test]
+    async fn test_link_context(pool: SqlitePool) {
+        insert_users(&pool).await;
+        let data = Dataset::create(&pool).await;
+        let link = create_link(&pool, data.shared_folder).await;
+        let unshared_link = create_link(&pool, data.unshared_folder).await;
+        let PhotoListContext::Link(token) = unshared_link else {
+            unreachable!()
+        };
+
+        for (ctx, expected) in [(link, ["shared_1"]), (unshared_link, ["unshared_1"])] {
+            for me in [ME, "carol", ""] {
+                let count = pool.context_count(me, &ctx).await.unwrap();
+                let photos = pool.context_slice(me, &ctx, 0, count + 1).await.unwrap();
+                assert_eq!(
+                    data.names(photos.iter().map(|p| p.photo.id)),
+                    expected,
+                    "{me}"
+                );
+                assert!(photos.iter().all(|p| !p.deletable), "{me}");
+            }
+            check_invariants(&pool, &ctx).await;
+            assert!(ctx.authorize("", &pool).await.is_ok());
+        }
+
+        // A link grants nothing outside its own context
+        let timeline = pool
+            .context_ids("carol", &PhotoListContext::Timeline(PhotoFilter::All), None)
+            .await
+            .unwrap();
+        let timeline = data.names(timeline);
+        assert!(
+            !timeline.contains(&"shared_1") && !timeline.contains(&"unshared_1"),
+            "{timeline:?}"
+        );
+        assert!(
+            pool.get_accessible_photo_with_folder(
+                data.id("unshared_1"),
+                "carol",
+                PhotoAccess::Read
+            )
+            .await
+            .unwrap()
+            .is_none()
+        );
+
+        let photo = pool
+            .get_link_photo(token, data.id("unshared_1"))
+            .await
+            .unwrap();
+        assert_eq!(
+            photo.map(|p| p.folder_name),
+            Some(Some("private".to_string()))
+        );
+        for name in ["shared_1", "own_1"] {
+            let photo = pool.get_link_photo(token, data.id(name)).await.unwrap();
+            assert!(photo.is_none(), "{name}");
+        }
+        let shared = pool.get_link(token).await.unwrap().unwrap();
+        assert_eq!(shared.folder_name, "private");
+        assert_eq!(shared.owner_id.as_deref(), Some("bob"));
+
+        sqlx::query("update photos set trashed_on = ? where id = ?")
+            .bind(OffsetDateTime::now_utc())
+            .bind(data.id("unshared_1"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(pool.context_count("", &unshared_link).await.unwrap(), 0);
+        let photo = pool
+            .get_link_photo(token, data.id("unshared_1"))
+            .await
+            .unwrap();
+        assert!(photo.is_none());
+
+        let now = OffsetDateTime::now_utc();
+        sqlx::query("update folder_permissions set created_at = ?, expires_at = ? where token = ?")
+            .bind(now - Duration::days(2))
+            .bind(now - Duration::days(1))
+            .bind(token.to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(pool.get_link(token).await.unwrap().is_none());
+        assert!(matches!(
+            unshared_link.authorize(ME, &pool).await,
+            Err(HttpError::NotFound)
+        ));
+
+        let unknown = PhotoListContext::Link("0123456789abcdef0123456789abcdef".parse().unwrap());
+        assert_eq!(pool.context_count("", &unknown).await.unwrap(), 0);
+        assert!(matches!(
+            unknown.authorize(ME, &pool).await,
+            Err(HttpError::NotFound)
+        ));
     }
 
     #[sqlx::test]

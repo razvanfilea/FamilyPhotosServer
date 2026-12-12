@@ -196,6 +196,10 @@
         }
     }
 
+    .photo-grid--view-only .photo-tile__check {
+        display: none;
+    }
+
     .photo-grid.selecting .photo-tile__check,
     .photo-tile.is-selected .photo-tile__check,
     .photo-tile:focus-visible .photo-tile__check {

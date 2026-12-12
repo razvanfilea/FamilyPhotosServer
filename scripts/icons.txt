@@ -67,3 +67,5 @@ upload_file
 refresh
 cloud_done
 database
+open_in_new
+add_link

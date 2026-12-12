@@ -393,6 +393,17 @@
         margin-top: 0.5rem;
     }
 
+    .fp-sharing__link-icon {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 2rem;
+        height: 2rem;
+        border-radius: 9999px;
+        background-color: var(--color-base-300);
+    }
+
     .fp-sharing__add-toggle {
         cursor: pointer;
         list-style: none;

@@ -87,8 +87,8 @@ initHtmxErrors();
 initFlashToasts();
 keepPageOnViewerTraversal();
 initServiceWorker();
-// The login page has no shell to navigate to
-if (document.getElementById('main')) {
+// The login and link pages have no shell to navigate to
+if (document.querySelector('.fp-shell')) {
     initShortcuts();
 }
 boot();

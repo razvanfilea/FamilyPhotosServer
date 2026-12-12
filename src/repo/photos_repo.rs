@@ -1,5 +1,6 @@
 use super::{EventLogRepo, FolderEventLogRepo};
 use crate::model::event_log::{EventLog, EventLogs};
+use crate::model::folder_permission::LinkToken;
 use crate::model::photo::{FullPhotosList, Photo, PhotoWithFolder};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -202,6 +203,30 @@ pub trait PhotosRepo<'c>: SqliteExecutor<'c> {
             can_delete: row.can_delete,
             is_favorite: row.is_favorite,
         }))
+    }
+
+    /// A photo of the folder of a link share, unless the link expired or the photo is in the trash
+    async fn get_link_photo(
+        self,
+        token: LinkToken,
+        photo_id: i64,
+    ) -> sqlx::Result<Option<PhotoWithFolder>> {
+        let token = token.to_string();
+        query_as!(
+            PhotoWithFolderRow,
+            r#"select p.*, f.name as "folder_name: String"
+            from photos p
+            inner join folders f on f.id = p.folder_id
+            inner join folder_permissions fp on fp.folder_id = p.folder_id
+            where p.id = $1 and p.trashed_on is null
+                and fp.token = $2 and fp.grantee_id is null
+                and (fp.expires_at is null or datetime(fp.expires_at) > datetime('now'))"#,
+            photo_id,
+            token
+        )
+        .fetch_optional(self)
+        .await
+        .map(|row| row.map(PhotoWithFolderRow::into_photo_with_folder))
     }
 
     async fn get_accessible_photo_with_folder(

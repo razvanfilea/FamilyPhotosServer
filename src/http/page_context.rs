@@ -86,6 +86,18 @@ impl PageContext {
         }
     }
 
+    /// The page of a link share: nobody is signed in as far as the page is concerned
+    pub fn guest(prefs: Prefs) -> Self {
+        Self {
+            user_id: String::new(),
+            user_display_name: String::new(),
+            asset_version: AppState::ASSET_VERSION,
+            nav_active: Nav::None,
+            prefs,
+            viewer: ViewerLink::default(),
+        }
+    }
+
     pub fn nav(mut self, nav: Nav) -> Self {
         self.nav_active = nav;
         self

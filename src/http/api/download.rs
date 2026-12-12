@@ -120,15 +120,23 @@ async fn preview_photo(
     headers: HeaderMap,
 ) -> HttpResult<Response> {
     let pf = get_readable_photo(state, photo_id, &user.id).await?;
+    serve_preview(state, &pf, &method, &headers).await
+}
 
-    if ensure_rendition(state, &pf, Rendition::Preview, Some(PREVIEW_WAIT)).await {
-        return rendition_response(state, &pf, Rendition::Preview, &method, &headers).await;
+pub(super) async fn serve_preview(
+    state: AppStateRef,
+    pf: &PhotoWithFolder,
+    method: &Method,
+    headers: &HeaderMap,
+) -> HttpResult<Response> {
+    if ensure_rendition(state, pf, Rendition::Preview, Some(PREVIEW_WAIT)).await {
+        return rendition_response(state, pf, Rendition::Preview, method, headers).await;
     }
 
     file_to_response(
         &state.storage.resolve_photo(pf.partial_path()),
-        &method,
-        &headers,
+        method,
+        headers,
         FileResponseOptions {
             cache_control: CACHE_NO_STORE,
             inline: true,
@@ -147,6 +155,15 @@ async fn screen_photo(
     headers: HeaderMap,
 ) -> HttpResult<Response> {
     let pf = get_readable_photo(state, photo_id, &user.id).await?;
+    serve_screen(state, &pf, &method, &headers).await
+}
+
+pub(super) async fn serve_screen(
+    state: AppStateRef,
+    pf: &PhotoWithFolder,
+    method: &Method,
+    headers: &HeaderMap,
+) -> HttpResult<Response> {
     if is_video(&pf.photo.name) {
         return Err(HttpError::NotFound);
     }
@@ -155,8 +172,8 @@ async fn screen_photo(
     if is_browser_image(&pf.photo.name) && is_animated(&photo_path, &pf.photo.name).await {
         return file_to_response(
             &photo_path,
-            &method,
-            &headers,
+            method,
+            headers,
             FileResponseOptions {
                 cache_control: CACHE_RENDITION,
                 inline: true,
@@ -167,10 +184,10 @@ async fn screen_photo(
         .await;
     }
 
-    if !ensure_rendition(state, &pf, Rendition::Screen, None).await {
+    if !ensure_rendition(state, pf, Rendition::Screen, None).await {
         return Ok(rendition_unavailable());
     }
-    rendition_response(state, &pf, Rendition::Screen, &method, &headers).await
+    rendition_response(state, pf, Rendition::Screen, method, headers).await
 }
 
 async fn is_animated(path: &std::path::Path, name: &str) -> bool {
@@ -202,7 +219,7 @@ fn is_animated_webp_header(header: &[u8; 21]) -> bool {
 }
 
 #[derive(Deserialize)]
-struct DownloadQuery {
+pub(super) struct DownloadQuery {
     inline: Option<String>,
 }
 
@@ -215,13 +232,23 @@ async fn download_photo(
     headers: HeaderMap,
 ) -> HttpResult<Response> {
     let pf = get_readable_photo(state, photo_id, &user.id).await?;
+    serve_original(state, &pf, &query, &method, &headers).await
+}
+
+pub(super) async fn serve_original(
+    state: AppStateRef,
+    pf: &PhotoWithFolder,
+    query: &DownloadQuery,
+    method: &Method,
+    headers: &HeaderMap,
+) -> HttpResult<Response> {
     let photo_path = state.storage.resolve_photo(pf.partial_path());
     let inline = matches!(query.inline.as_deref(), Some("1" | "true"));
 
     file_to_response(
         &photo_path,
-        &method,
-        &headers,
+        method,
+        headers,
         FileResponseOptions {
             cache_control: CACHE_IMMUTABLE,
             inline,

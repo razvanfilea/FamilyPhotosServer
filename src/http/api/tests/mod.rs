@@ -3,6 +3,7 @@ mod app_update;
 mod context;
 mod files;
 mod folders;
+mod links;
 mod photos;
 mod profile;
 mod stats;
