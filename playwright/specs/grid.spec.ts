@@ -377,8 +377,13 @@ test.describe('fast scroller', () => {
         for (let step = 1; step <= 8; step++) {
             await touch('touchMove', box.y + box.height / 2 + (track.y + track.height - box.y) * step / 8);
         }
-        const last = months(timeline('alice', 'all')).at(-1)!;
-        await expect(page.getByTestId('fast-scroller-label')).toHaveText(monthLabel(last.month, true));
+        const all = months(timeline('alice', 'all'));
+        const last = all.at(-1)!;
+        await expect(page.getByTestId('fast-scroller-label')).toHaveText(`${monthLabel(last.month, true).slice(0, 3)} ${last.month.slice(0, 4)}`);
+        const years = [...new Set(all.map(({ month }) => month.slice(0, 4)))];
+        const firstYear = page.getByTestId('fast-scroller-years').locator('span').first();
+        await expect(firstYear).toBeVisible();
+        await expect(firstYear).toHaveText(years[0]);
         await touch('touchEnd');
 
         await expect(page.locator(`[data-month="${last.month}"]`)).toBeInViewport();

@@ -1,19 +1,23 @@
-// The fast scroller (component `fast-scroller`), behaving like Android's MonthScrollIndicator:
-// a thumb at the right edge that follows the page scroll and, when dragged, jumps to the month
-// under it. It works from the grid's cached section positions, which are right for months that
-// were never loaded because every section reserves its final height.
+// The fast scroller (component `fast-scroller`), behaving like Android's TimelineScrubber: a thumb
+// at the right edge that follows the page scroll and, when dragged, jumps to the month under it,
+// with the month and the years shown beside the track. Every month gets the same share of the
+// track. It works from the grid's cached section positions, which are right for months that were
+// never loaded because every section reserves its final height.
 
 import { register } from '../core/registry.js';
 import { EVENTS, on } from '../core/events.js';
-import { scrollTopForSection, sectionForProgress } from './geometry.js';
+import { scrollTopForSection, sectionForTrack, trackForScroll, yearMarkers } from './geometry.js';
 
 /** The thumb disappears this long after the last scroll event */
 const HIDE_DELAY = 2500;
+/** Minimum distance between two years beside the track */
+const YEAR_MIN_GAP = 28;
 
 register('fast-scroller', (element) => {
     const grid = document.getElementById(element.dataset.grid);
     const thumb = element.querySelector('.fast-scroller__thumb');
     const label = element.querySelector('.fast-scroller__label');
+    const years = element.querySelector('.fast-scroller__years');
     if (!grid?.fpGrid) return undefined;
     const { fpGrid } = grid;
 
@@ -30,7 +34,11 @@ register('fast-scroller', (element) => {
     const enabled = () => !element.hidden && !selecting;
     /** Space the thumb can travel in */
     const travel = () => Math.max(0, element.clientHeight - thumb.offsetHeight);
-    const setThumbY = (y) => element.style.setProperty('--thumb-y', `${y}px`);
+    let thumbY = 0;
+    const setThumbY = (y) => {
+        thumbY = y;
+        element.style.setProperty('--thumb-y', `${y}px`);
+    };
 
     function setVisible(visible) {
         element.dataset.visible = String(visible && enabled());
@@ -51,8 +59,8 @@ register('fast-scroller', (element) => {
     function updatePassive() {
         updateQueued = false;
         if (dragging) return;
-        const max = maxScroll();
-        const progress = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+        const { sections } = fpGrid.layout();
+        const progress = trackForScroll(sections, window.scrollY, window.innerHeight, maxScroll(), fpGrid.gridTop());
         setThumbY(progress * travel());
         thumb.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
         thumb.setAttribute('aria-valuetext', fpGrid.currentSection()?.label ?? '');
@@ -69,10 +77,11 @@ register('fast-scroller', (element) => {
     /** Jumps to the month for a position of the thumb, only when the month changes */
     function jumpToProgress(progress, force = false) {
         const { sections } = fpGrid.layout();
-        const index = sectionForProgress(sections, progress, window.innerHeight, maxScroll(), fpGrid.gridTop());
+        const index = sectionForTrack(sections.length, progress);
         if (index < 0) return;
 
-        label.textContent = sections[index].label;
+        const { label: monthLabel, month } = sections[index];
+        label.textContent = `${monthLabel.slice(0, 3)} ${month.slice(0, 4)}`;
         if (index === lastJumpedSection && !force) return;
         lastJumpedSection = index;
 
@@ -90,6 +99,17 @@ register('fast-scroller', (element) => {
         return range > 0 ? y / range : 0;
     };
 
+    function showYears() {
+        const months = fpGrid.layout().sections.map((section) => section.month);
+        years.replaceChildren(...yearMarkers(months, travel(), YEAR_MIN_GAP).map(({ year, y }) => {
+            const marker = document.createElement('span');
+            marker.className = 'fast-scroller__year';
+            marker.textContent = year;
+            marker.style.setProperty('--year-y', `${y}px`);
+            return marker;
+        }));
+    }
+
     let grabOffset = 0;
 
     thumb.addEventListener('pointerdown', (event) => {
@@ -98,7 +118,11 @@ register('fast-scroller', (element) => {
         dragging = true;
         element.dataset.dragging = 'true';
         grabOffset = event.clientY - thumb.getBoundingClientRect().top;
-        lastJumpedSection = -1;
+        showYears();
+        // The month under the thumb is where the page already is: show it without jumping
+        const progress = travel() > 0 ? thumbY / travel() : 0;
+        lastJumpedSection = sectionForTrack(fpGrid.layout().sections.length, progress);
+        jumpToProgress(progress);
         clearTimeout(hideTimer);
         if (event.pointerType === 'touch') navigator.vibrate?.(10);
     }, listen);

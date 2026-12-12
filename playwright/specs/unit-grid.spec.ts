@@ -7,9 +7,11 @@ import {
     pinchStep,
     scrollTopForSection,
     sectionForIndex,
-    sectionForProgress,
+    sectionForTrack,
     tilesNeeded,
+    trackForScroll,
     wheelStep,
+    yearMarkers,
 } from '../../assets/js/grid/geometry.js';
 
 test.describe('pinchStep', () => {
@@ -69,23 +71,43 @@ test('findItemAt', () => {
     expect(findItemAt(items, 5000)).toBe(3);
 });
 
-test.describe('sectionForProgress', () => {
-    test('the ends of the track are the first and last month', () => {
-        expect(sectionForProgress(items, 0, 500, 500, 0)).toBe(0);
-        // Even if the last month is shorter than the part of the viewport that would pick it
-        expect(sectionForProgress(items, 1, 500, 500, 0)).toBe(3);
-        expect(sectionForProgress([], 0.5, 500, 500, 0)).toBe(-1);
+test.describe('fast scroller track', () => {
+    test('every month gets the same share of the track', () => {
+        expect(sectionForTrack(0, 0.5)).toBe(-1);
+        expect(sectionForTrack(4, 0)).toBe(0);
+        expect(sectionForTrack(4, 0.24)).toBe(0);
+        expect(sectionForTrack(4, 0.25)).toBe(1);
+        expect(sectionForTrack(4, 0.99)).toBe(3);
+        expect(sectionForTrack(4, 1)).toBe(3);
+        expect(sectionForTrack(4, -1)).toBe(0);
     });
 
-    test('in between, the month at 20% of the viewport after scrolling there', () => {
-        // progress 0.3 → scrollY 150, probe 150 + 100 = 250
-        expect(sectionForProgress(items, 0.3, 500, 500, 0)).toBe(1);
-        // progress 0.5 → probe 350
-        expect(sectionForProgress(items, 0.5, 500, 500, 0)).toBe(1);
-        // progress 0.7 → probe 450
-        expect(sectionForProgress(items, 0.7, 500, 500, 0)).toBe(3);
+    test('the thumb follows the month at 20% of the viewport and how far through it that is', () => {
+        // viewport 500 → probe = scrollY + 100
+        expect(trackForScroll([], 50, 500, 1000, 0)).toBe(0);
+        expect(trackForScroll(items, 0, 500, 1000, 0)).toBe(0);
+        expect(trackForScroll(items, 1000, 500, 1000, 0)).toBe(1);
+        // probe 250: halfway through the second of four months
+        expect(trackForScroll(items, 150, 500, 1000, 0)).toBeCloseTo(1.5 / 4);
+        // probe 400: start of the third month, where jumping to it lands
+        expect(trackForScroll(items, 300, 500, 1000, 0)).toBe(2 / 4);
+        expect(sectionForTrack(items.length, trackForScroll(items, 300, 500, 1000, 0))).toBe(2);
         // The grid starting below the page top shifts the probe
-        expect(sectionForProgress(items, 0.5, 500, 500, 300)).toBe(0);
+        expect(trackForScroll(items, 150, 500, 1000, 200)).toBeCloseTo(0.5 / 4);
+    });
+
+    test('years beside the track, at the first month of each year, never too close', () => {
+        expect(yearMarkers([], 400, 28)).toEqual([]);
+        expect(yearMarkers(['2024-06', '2024-01', '2023-12', '2022-05'], 400, 28)).toEqual([
+            { year: '2024', y: 0 },
+            { year: '2023', y: 200 },
+            { year: '2022', y: 300 },
+        ]);
+        // 2023 starts 20 px below 2024: skipped
+        expect(yearMarkers(['2024-06', '2023-12', '2022-05', '2022-04', '2022-03'], 100, 28)).toEqual([
+            { year: '2024', y: 0 },
+            { year: '2022', y: 40 },
+        ]);
     });
 });
 

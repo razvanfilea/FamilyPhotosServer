@@ -1,5 +1,5 @@
-// Trash: the photo grid plus the page-level actions "Restore all" and "Empty trash". They run the
-// selection bar's actions (counts, partial failures, toasts) on every photo of the trash.
+// Trash: the photo grid plus the page-level action "Empty trash". It runs the selection bar's
+// permanent delete (counts, partial failures, toasts) on every photo of the trash.
 import '../grid/index.js';
 import { register } from '../core/registry.js';
 import { getJson } from '../core/api.js';
@@ -25,13 +25,6 @@ register('trash-actions', (element) => {
     /** The photos that were not on the page (and the counts) are only known to the server */
     const refreshGrid = () => emit(document.body, EVENTS.photosAdded, { ids: [], contextKey: CONTEXT_KEY });
 
-    async function restoreAll() {
-        const ids = await getJson('/api/context/ids', { query: { ctx: CONTEXT_KEY } });
-        if (ids.length === 0) return;
-        await runOnIds('restore', ids, { contextKey: CONTEXT_KEY });
-        refreshGrid();
-    }
-
     async function emptyTrash() {
         // The photos `/api/delete/{id}` accepts (own + public), same rule as `summarize` in selection/math.js
         const ids = await getJson('/ui/trash/deletable-ids');
@@ -40,13 +33,12 @@ register('trash-actions', (element) => {
             return;
         }
         const title = texts.deleteTitle.replace('{photos}', plural(ids.length, 'photo'));
-        await runOnIds('delete-forever', ids, { contextKey: CONTEXT_KEY, title });
+        await runOnIds(ids, { contextKey: CONTEXT_KEY, title });
         refreshGrid();
     }
 
     element.addEventListener('click', (event) => {
         const action = /** @type {Element} */ (event.target).closest('button')?.dataset.action;
-        if (action === 'restore-all') restoreAll().catch(() => {});
         if (action === 'empty') emptyTrash().catch(() => {});
     });
 

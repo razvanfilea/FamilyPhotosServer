@@ -323,10 +323,10 @@
         padding: 0.375rem 0.875rem;
         border-radius: 9999px;
         font-size: 0.875rem;
-        font-weight: 500;
+        font-weight: 600;
         white-space: nowrap;
-        background-color: var(--fp-inverse-surface);
-        color: var(--fp-inverse-on-surface);
+        background-color: var(--color-secondary);
+        color: var(--color-secondary-content);
         box-shadow: 0 2px 8px rgb(0 0 0 / 0.4);
         opacity: 0;
         pointer-events: none;
@@ -336,6 +336,32 @@
 
     .fast-scroller[data-dragging="true"] .fast-scroller__label {
         opacity: 1;
+    }
+
+    .fast-scroller__years {
+        position: absolute;
+        inset: 0 4rem 0 auto;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 120ms ease;
+    }
+
+    .fast-scroller[data-dragging="true"] .fast-scroller__years {
+        opacity: 1;
+    }
+
+    /* Centred on the thumb's position for the year's first month */
+    .fast-scroller__year {
+        position: absolute;
+        top: 28px;
+        right: 0;
+        padding: 0.125rem 0.5rem;
+        border-radius: 9999px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        background-color: var(--color-base-300);
+        color: var(--color-base-content);
+        transform: translateY(calc(var(--year-y) - 50%));
     }
 
     /* The fast scroller is the scroll affordance of the page: hide the native scrollbar */

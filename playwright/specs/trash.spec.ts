@@ -35,7 +35,6 @@ test.describe('trash page (read only)', () => {
         await expect(page.getByTestId('trash-info')).toHaveText('Photos in trash are automatically deleted after 30 days');
         await expect(page.getByTestId('trash-count')).toHaveText(plural(await trashTotal(page), 'photo'));
         await expect(tile(page, trashed.id).locator('.photo-tile__badge')).toHaveText('30 days');
-        await expect(page.getByTestId('trash-restore-all')).toBeEnabled();
         await expect(page.getByTestId('trash-empty')).toBeEnabled();
         await expect(page.getByTestId('nav-trash')).toHaveAttribute('aria-current', 'page');
     });
@@ -54,8 +53,8 @@ test.describe('trash page (read only)', () => {
 
 });
 
-// Restore all and Empty trash act on the whole trash, which includes other specs' (and the public)
-// photos. They run for real, but only the id lists are narrowed to the photos this test trashed.
+// Empty trash acts on the whole trash, which includes other specs' (and the public)
+// photos. It runs for real, but only the id list is narrowed to the photos this test trashed.
 // erin is used by no other spec; Mobile would race with Desktop on her trash.
 test.describe('trash actions', () => {
     test.skip(({ isMobile }) => isMobile, 'Shares erin\'s trash with the desktop run');
@@ -78,31 +77,11 @@ test.describe('trash actions', () => {
         expect((await erin.post('/api/trash', { data: ids })).ok()).toBe(true);
         if (narrow) {
             await page.route('**/ui/trash/deletable-ids', (route) => route.fulfill({ json: ids }));
-            await page.route(/\/api\/context\/ids\?ctx=trash/, (route) => route.fulfill({ json: ids }));
         }
         return { erin, ids };
     }
 
     const exists = async (erin: APIRequestContext, id: number) => (await erin.get(`/api/photos/${id}/info`)).status() === 200;
-
-    test('Restore all restores the photos', async ({ page, playwright, baseURL }) => {
-        const { erin, ids } = await trashPhotos(page, playwright, baseURL, 2);
-        try {
-            await gotoTrash(page);
-            await page.getByTestId('trash-restore-all').click();
-            await expect(toast(page, '2 photos restored')).toBeVisible();
-
-            for (const id of ids) {
-                expect((await photoInfo(erin, id)).photo.trashed_on).toBeNull();
-            }
-            await expect(page).toHaveURL(/\/trash$/);
-            for (const id of ids) await expect(tile(page, id)).toHaveCount(0);
-        } finally {
-            await erin.post('/api/trash', { data: ids });
-            for (const id of ids) await erin.delete(`/api/delete/${id}`);
-            await erin.dispose();
-        }
-    });
 
     test('Empty trash asks first and deletes the photos for good', async ({ page, playwright, baseURL }) => {
         const { erin, ids } = await trashPhotos(page, playwright, baseURL, 2);

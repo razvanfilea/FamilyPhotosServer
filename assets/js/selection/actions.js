@@ -242,12 +242,11 @@ export function runAction(name, selection, { userId }) {
 }
 
 /**
- * Runs a bar action on a list of ids that aren't (all) in the grid: the page-level buttons of the
- * trash ("Restore all", "Empty trash"). `title` replaces the title of the permanent delete dialog.
- * @param {'restore' | 'delete-forever'} name
+ * Runs the permanent delete on a list of ids that aren't (all) in the grid: the trash's "Empty
+ * trash". `title` replaces the title of the dialog.
  * @param {number[]} ids
  * @param {{contextKey: string, title?: string}} options
  */
-export function runOnIds(name, ids, { contextKey, title }) {
-    return ACTIONS[name]({ ids: () => ids, contextKey, clear() {} }, '', title);
+export function runOnIds(ids, { contextKey, title }) {
+    return ACTIONS['delete-forever']({ ids: () => ids, contextKey, clear() {} }, '', title);
 }

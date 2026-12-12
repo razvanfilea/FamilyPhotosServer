@@ -64,21 +64,58 @@ export function findItemAt(items, y) {
 }
 
 /**
- * The section the fast scroller jumps to for a drag position, like Android: the ends of the track
- * are the first and last month, in between the section at `JUMP_OFFSET` of the viewport after
- * scrolling to the proportional position.
+ * The section under a position of the fast scroller's thumb. Like Android, every month gets the
+ * same share of the track, so small months can be reached and big ones don't take it over.
+ * @param {number} count number of sections
+ * @param {number} fraction 0-1 position of the thumb on the track
+ */
+export function sectionForTrack(count, fraction) {
+    if (count === 0) return -1;
+    return Math.min(count - 1, Math.max(0, Math.floor(fraction * count)));
+}
+
+/**
+ * Where the thumb sits for a scroll position, the inverse of `sectionForTrack`: the section at
+ * `JUMP_OFFSET` of the viewport plus how far through it that line is. The ends of the page are
+ * the ends of the track.
  * @param {{top: number, end: number}[]} items sections, positions relative to the grid
- * @param {number} progress 0-1 position of the thumb on the track
+ * @param {number} scrollY
  * @param {number} viewportHeight
  * @param {number} maxScroll document height minus viewport height
  * @param {number} gridTop document position of the grid
  */
-export function sectionForProgress(items, progress, viewportHeight, maxScroll, gridTop) {
-    if (items.length === 0) return -1;
-    if (progress <= 0) return 0;
-    if (progress >= 1) return items.length - 1;
-    const probe = progress * maxScroll + JUMP_OFFSET * viewportHeight - gridTop;
-    return findItemAt(items, probe);
+export function trackForScroll(items, scrollY, viewportHeight, maxScroll, gridTop) {
+    if (items.length === 0 || scrollY <= 0) return 0;
+    if (scrollY >= maxScroll) return 1;
+    const probe = scrollY + JUMP_OFFSET * viewportHeight - gridTop;
+    const index = findItemAt(items, probe);
+    const { top, end } = items[index];
+    const within = end > top ? Math.min(1, Math.max(0, (probe - top) / (end - top))) : 0;
+    return (index + within) / items.length;
+}
+
+/**
+ * The years shown beside the track while dragging, at the first month of each year. A year closer
+ * than `minGap` to the previous one shown is skipped.
+ * @param {string[]} months `YYYY-MM`, in grid order
+ * @param {number} travel space the thumb travels in
+ * @returns {{year: string, y: number}[]}
+ */
+export function yearMarkers(months, travel, minGap) {
+    const step = months.length > 0 ? travel / months.length : 0;
+    const markers = [];
+    let lastYear = '';
+    let lastY = -Infinity;
+    months.forEach((month, index) => {
+        const year = month.slice(0, 4);
+        if (year === lastYear) return;
+        lastYear = year;
+        const y = index * step;
+        if (y - lastY < minGap) return;
+        lastY = y;
+        markers.push({ year, y });
+    });
+    return markers;
 }
 
 /** The scroll position placing a section's top at `JUMP_OFFSET` of the viewport. */
