@@ -18,9 +18,11 @@ pub struct FolderPermission {
 /// A link share that hasn't expired, with its folder
 #[derive(Debug, Clone)]
 pub struct LinkShare {
+    pub folder_id: i64,
     pub folder_name: String,
     pub owner_id: Option<String>,
     pub expires_at: Option<OffsetDateTime>,
+    pub can_upload: bool,
 }
 
 #[derive(Debug, Deserialize)]

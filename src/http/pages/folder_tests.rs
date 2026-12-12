@@ -481,8 +481,8 @@ async fn test_sharing_dialog(pool: SqlitePool) {
         .get(&format!("/ui/dialogs/sharing/{folder}"))
         .await
         .text();
-    assert!(owner_view.contains("Manage access"));
-    assert!(has_testid(&owner_view, "sharing-owner") && owner_view.contains("Owner"));
+    assert!(owner_view.contains("Share “Holiday”"));
+    assert!(has_testid(&owner_view, "sharing-owner") && owner_view.contains("Alice (you) · owner"));
     assert_eq!(
         owner_view
             .matches(r#"data-testid="sharing-member""#)
@@ -543,7 +543,7 @@ async fn test_sharing_dialog(pool: SqlitePool) {
         .get(&format!("/ui/dialogs/sharing/{folder}"))
         .await
         .text();
-    assert!(grantee_view.contains("People with access"));
+    assert!(grantee_view.contains("People with access") && grantee_view.contains("Alice · owner"));
     assert_eq!(
         grantee_view
             .matches(r#"data-testid="sharing-member""#)
@@ -571,7 +571,7 @@ async fn test_sharing_dialog(pool: SqlitePool) {
         .get(&format!("/ui/dialogs/sharing/{family}"))
         .await
         .text();
-    assert!(public_view.contains("Everyone in Family") && public_view.contains("Shared access"));
+    assert!(public_view.contains("Everyone in Family"));
     assert!(!has_testid(&public_view, "sharing-add"));
 }
 

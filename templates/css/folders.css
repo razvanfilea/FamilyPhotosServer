@@ -318,8 +318,12 @@
     /* ---------- Sharing dialog ---------- */
 
     .fp-sharing__heading {
-        margin: 1rem 0 0.25rem;
+        margin: 1.25rem 0 0.25rem;
+        font-size: 0.8rem;
         font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--color-neutral-content);
     }
 
     .fp-sharing__list {
@@ -389,19 +393,44 @@
         gap: 0.5rem;
     }
 
-    .fp-sharing__add {
-        margin-top: 0.5rem;
-    }
-
-    .fp-sharing__link-icon {
+    .fp-sharing__link-icon,
+    .fp-sharing__add-icon {
         display: inline-flex;
         flex: none;
         align-items: center;
         justify-content: center;
         width: 2rem;
         height: 2rem;
+    }
+
+    .fp-sharing__link-icon {
         border-radius: 9999px;
         background-color: var(--color-base-300);
+    }
+
+    .fp-sharing__add-icon,
+    .fp-sharing__add-label {
+        color: var(--color-primary);
+    }
+
+    .fp-sharing__add-label {
+        font-weight: 600;
+    }
+
+    .fp-sharing__link-line {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-width: 0;
+    }
+
+    .fp-sharing__chip {
+        flex: none;
+        padding: 0.0625rem 0.5rem;
+        border-radius: 9999px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        background-color: color-mix(in oklab, var(--color-primary) 18%, transparent);
     }
 
     .fp-sharing__add-toggle {
@@ -418,26 +447,27 @@
         }
     }
 
-    .fp-sharing__add-panel {
+    /* Open, the panel replaces its toggle */
+    .fp-sharing__add[open] > .fp-sharing__add-toggle {
+        display: none;
+    }
+
+    .fp-sharing__panel .fp-segmented {
+        display: flex;
+
+        .join-item {
+            flex: 1;
+        }
+    }
+
+    .fp-sharing__panel {
         display: flex;
         flex-direction: column;
         gap: 0.75rem;
-        padding: 0.5rem 0 0 0.5rem;
-    }
-
-    .fp-sharing__person {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        width: 100%;
-        padding: 0.5rem 0.75rem;
+        margin-top: 0.25rem;
+        padding: 0.75rem;
         border-radius: var(--radius-box);
-        background-color: color-mix(in oklab, var(--color-neutral) 30%, transparent);
-        text-align: left;
-    }
-
-    .fp-sharing__person:hover {
-        background-color: color-mix(in oklab, var(--color-neutral) 60%, transparent);
+        background-color: var(--color-base-300);
     }
 
     /* ---------- Destination picker ---------- */

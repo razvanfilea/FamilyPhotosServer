@@ -1,10 +1,11 @@
-//! Link shares, for anyone with the link: read-only, without a session.
+//! Link shares, for anyone with the link, without a session: read-only, except uploads through a
+//! link that can upload.
 
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{Multipart, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -12,6 +13,7 @@ use time::serde::timestamp;
 
 use crate::http::AppStateRef;
 use crate::http::api::download::{DownloadQuery, serve_original, serve_preview, serve_screen};
+use crate::http::api::upload::{UploadedFile, Uploader, store_upload};
 use crate::http::context::PhotoListContext;
 use crate::http::error::{HttpError, HttpResult};
 use crate::model::folder_permission::{LinkShare, LinkToken};
@@ -24,6 +26,7 @@ pub fn router() -> Router<AppStateRef> {
         .route("/{token}/preview/{photo_id}", get(preview_photo))
         .route("/{token}/screen/{photo_id}", get(screen_photo))
         .route("/{token}/download/{photo_id}", get(download_photo))
+        .route("/{token}/upload", post(upload_photo))
         .layer(middleware::from_fn(link_headers))
 }
 
@@ -172,4 +175,33 @@ async fn download_photo(
 ) -> HttpResult<Response> {
     let pf = get_link_photo(state, &token, photo_id).await?;
     serve_original(state, &pf, &query, &method, &headers).await
+}
+
+#[derive(Debug, Deserialize)]
+struct LinkUploadQuery {
+    #[serde(default, with = "timestamp::option")]
+    fallback_time: Option<OffsetDateTime>,
+    hash: Option<String>,
+}
+
+/// Only the id: the guest doesn't get the owner's user id that a [`crate::model::photo::Photo`] has
+#[derive(Debug, Serialize)]
+struct LinkUploadResponse {
+    id: i64,
+}
+
+async fn upload_photo(
+    State(state): State<AppStateRef>,
+    Path(token): Path<String>,
+    Query(query): Query<LinkUploadQuery>,
+    payload: Multipart,
+) -> HttpResult<Json<LinkUploadResponse>> {
+    let token = parse_token(&token)?;
+    let file = UploadedFile {
+        time_created: None,
+        fallback_time: query.fallback_time,
+        hash: query.hash,
+    };
+    let photo = store_upload(state, Uploader::Link(token), file, payload).await?;
+    Ok(Json(LinkUploadResponse { id: photo.id }))
 }

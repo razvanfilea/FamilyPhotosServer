@@ -1,7 +1,7 @@
 use super::{TestServer, has_testid, ids};
 use crate::model::photo::Photo;
-use crate::repo::FolderPermissionsRepo;
 use crate::repo::tests::{Dataset, create_test_folder, insert_photo, photo};
+use crate::repo::{FolderPermissionsRepo, PhotosRepo};
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -437,4 +437,88 @@ async fn test_api_link_permissions(pool: SqlitePool) {
         let links = shares.iter().filter(|s| s["token"].is_string()).count();
         assert_eq!(links, count - 1);
     }
+}
+
+#[sqlx::test]
+async fn test_link_upload(pool: SqlitePool) {
+    let server = TestServer::new(pool).await;
+    let guest = server.anonymous();
+    let folder = create_test_folder(server.pool(), Some("alice"), "Party")
+        .await
+        .id;
+    let in_a_week = Some(OffsetDateTime::now_utc() + Duration::days(7));
+    let link = async |can_upload, expires_at| {
+        server
+            .pool()
+            .create_share(folder, None, can_upload, false, expires_at)
+            .await
+            .unwrap()
+            .token
+            .unwrap()
+    };
+    let upload_link = link(true, in_a_week).await;
+    let uri = format!("/api/s/{upload_link}/upload?fallback_time=1600000000");
+
+    let json = guest
+        .upload_to(&uri, "party.jpg", b"party")
+        .await
+        .assert_status(StatusCode::OK)
+        .json();
+    // The owner's user id isn't the guest's business
+    assert_eq!(json.as_object().unwrap().keys().collect::<Vec<_>>(), ["id"]);
+    let id = json["id"].as_i64().unwrap();
+    let photo = server.pool().get_photo(id).await.unwrap().unwrap();
+    assert_eq!(
+        (
+            photo.user_id.as_deref(),
+            photo.folder_id,
+            photo.created_at.unix_timestamp()
+        ),
+        (Some("alice"), Some(folder), 1_600_000_000)
+    );
+    let stored = server.state.storage.resolve_photo("alice/Party/party.jpg");
+    assert_eq!(std::fs::read(stored).unwrap(), b"party");
+
+    // The same file again is the photo already there
+    let json = guest.upload_to(&uri, "again.jpg", b"party").await.json();
+    assert_eq!(json["id"], id);
+
+    guest
+        .upload_to(&uri, "notes.txt", b"notes")
+        .await
+        .assert_status(StatusCode::BAD_REQUEST);
+
+    // Links that can't upload, expired, removed and unknown ones: all the same 404
+    let expired = link(true, None).await;
+    sqlx::query(
+        "update folder_permissions set created_at = '2001-01-01T00:00:00Z',
+            expires_at = '2001-01-02T00:00:00Z' where token = ?",
+    )
+    .bind(&expired)
+    .execute(server.pool())
+    .await
+    .unwrap();
+    for token in [
+        link(false, None).await,
+        expired,
+        "0".repeat(32),
+        "not-a-token".to_string(),
+    ] {
+        guest
+            .upload_to(&format!("/api/s/{token}/upload"), "x.jpg", b"x")
+            .await
+            .assert_status(StatusCode::NOT_FOUND);
+    }
+    let count: i64 = sqlx::query_scalar("select count(*) from photos")
+        .fetch_one(server.pool())
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+
+    // Only a link that can upload shows "Add photos"
+    let html = guest.get(&format!("/s/{upload_link}")).await.text();
+    assert!(has_testid(&html, "link-add-photos"));
+    let view_link = link(false, None).await;
+    let html = guest.get(&format!("/s/{view_link}")).await.text();
+    assert!(!has_testid(&html, "link-add-photos"));
 }

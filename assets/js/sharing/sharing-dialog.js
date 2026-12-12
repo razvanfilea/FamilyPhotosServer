@@ -1,6 +1,7 @@
 // The sharing dialog (templates/sharing/dialog.html). Every change is an HTMX request that gets the
 // dialog back from the server; this only handles what happens in the browser before one is made: the
-// member menus, the remove confirmation, the custom expiry date and copying links.
+// member and link menus, the remove confirmation, the custom expiry date, the new link's expiry limits
+// and copying links.
 
 import { register } from '../core/registry.js';
 import { setIcon } from '../core/dom.js';
@@ -56,6 +57,9 @@ register('sharing-dialog', (root) => {
             case 'copy-link':
                 copyLink(member);
                 break;
+            case 'close-panel':
+                button.closest('details').open = false;
+                break;
             case 'cancel-remove':
                 member.querySelector('[data-action="remove"]').hidden = false;
                 member.querySelector('[data-role="confirm-remove"]').hidden = true;
@@ -63,7 +67,39 @@ register('sharing-dialog', (root) => {
         }
     });
 
+    // One add panel open at a time
+    for (const panel of root.querySelectorAll('details.fp-sharing__add')) {
+        panel.addEventListener('toggle', () => {
+            if (!panel.open) return;
+            for (const other of root.querySelectorAll('details.fp-sharing__add[open]')) {
+                if (other !== panel) other.open = false;
+            }
+        });
+    }
+
+    // A link that can add photos must expire within 90 days: "No expiry" goes, and so do later dates
+    const linkForm = root.querySelector('[data-role="link-form"]');
+    function applyLinkAccess() {
+        const upload = linkForm.querySelector('input[name="access"]:checked')?.value === 'upload';
+        const select = linkForm.querySelector('[data-role="expiry"]');
+        const never = select.querySelector('option[value="none"]');
+        never.hidden = upload;
+        never.disabled = upload;
+        if (upload && select.value === 'none') {
+            select.value = 'week';
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        const date = linkForm.querySelector('[data-role="expiry-date"]');
+        if (upload) date.max = linkForm.dataset.maxUploadDate;
+        else date.removeAttribute('max');
+        linkForm.querySelector('[data-role="upload-hint"]').hidden = !upload;
+    }
+
     root.addEventListener('change', (event) => {
+        if (linkForm && /** @type {Element} */ (event.target).matches('input[name="access"]')) {
+            applyLinkAccess();
+            return;
+        }
         const select = /** @type {Element} */ (event.target).closest('[data-role="expiry"]');
         if (!select) return;
         const field = select.closest('[data-role="expiry-field"]');

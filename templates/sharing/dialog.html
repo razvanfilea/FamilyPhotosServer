@@ -4,7 +4,7 @@
 {# Who a folder is shared with. Every change is an HTMX request (`/ui/sharing/…`) whose answer is this dialog again;
    the `sharing-dialog` component (assets/js/sharing/sharing-dialog.js) only toggles the menus. #}
 {% macro expiry_select(prefix, keep_label, testid) -%}
-<label class="fp-field__label" for="{{ prefix }}-expiry">Expiry</label>
+<label class="fp-field__label" for="{{ prefix }}-expiry">Expires</label>
 <select id="{{ prefix }}-expiry" name="expiry" class="select select-bordered select-sm w-full" data-role="expiry"
         data-testid="{{ testid }}">
     {%- if keep_label != "" %}<option value="keep" selected>{{ keep_label }}</option>{% endif %}
@@ -19,28 +19,23 @@
 <div id="sharing-dialog" data-component="sharing-dialog"
      data-member-count="{{ active_member_count }}" data-can-modify="{{ can_modify }}"
      hx-target:inherited="#sharing-dialog" hx-sync:inherited="#sharing-dialog:drop" data-testid="sharing-dialog">
-    <h2 id="app-dialog-title" class="text-lg font-semibold">
-        {%- if can_modify %}Manage access{% else %}People with access{% endif -%}
+    <h2 id="app-dialog-title" class="text-lg font-semibold truncate">
+        {%- if can_manage_links %}Share “{{ folder_name }}”{% else %}People with access{% endif -%}
     </h2>
-    <p class="text-sm text-base-content/70 truncate">{{ folder_name }}</p>
+    <p class="text-sm text-base-content/70 truncate" data-testid="sharing-owner">
+        {%- if !can_manage_links %}{{ folder_name }} · {% endif %}{{ owner_label -}}
+    </p>
 
-    <h3 class="fp-sharing__heading">Members</h3>
+    {%- if !is_public && (!members.is_empty() || (can_modify && !addable.is_empty())) %}
+    <h3 class="fp-sharing__heading">People</h3>
     <ul class="fp-sharing__list" role="list">
-        <li class="fp-sharing__row" data-testid="sharing-owner">
-            {% if is_public %}{% call ui::avatar("Family") %}{% endcall %}{% else %}{% call ui::avatar(owner_name) %}{% endcall %}{% endif %}
-            <div class="fp-sharing__who">
-                <span class="fp-sharing__name">{% if is_public %}Everyone in Family{% else %}{{ owner_name }}{% endif %}</span>
-                <span class="fp-sharing__detail">{% if is_public %}Shared access{% else %}Owner{% endif %}</span>
-            </div>
-        </li>
-
         {%- for member in members %}
         <li class="fp-sharing__member" data-testid="sharing-member">
             <div class="fp-sharing__row">
                 {% call ui::avatar(member.display_name) %}{% endcall %}
                 <div class="fp-sharing__who">
                     <span class="fp-sharing__name">{{ member.display_name }}</span>
-                    <span class="fp-sharing__detail italic" data-testid="sharing-permission">{{ member.permission_label }}</span>
+                    <span class="fp-sharing__detail" data-testid="sharing-permission">{{ member.permission_label }}</span>
                     {%- if let Some(expiry) = member.expiry_label %}
                     <span class="fp-sharing__detail{% if member.expired %} text-error{% endif %}" data-testid="sharing-expiry-label">{{ expiry }}</span>
                     {%- endif %}
@@ -99,60 +94,66 @@
     </ul>
 
     {%- if can_modify && !addable.is_empty() %}
-    <details class="fp-sharing__add" data-role="add">
+    <details class="fp-sharing__add" data-role="add"{% if add_open %} open{% endif %}>
         <summary class="fp-sharing__row fp-sharing__add-toggle" data-testid="sharing-add">
-            {% call icons::icon("add", false, "text-primary") %}{% endcall %}
-            <span class="fp-sharing__name">Add members</span>
+            <span class="fp-sharing__add-icon">{% call icons::icon("add") %}{% endcall %}</span>
+            <span class="fp-sharing__add-label">Add people</span>
         </summary>
-        <form class="fp-sharing__add-panel" novalidate>
-            {#- Enter in the date field must submit nothing: the people are buttons that post the form (with their id), and a disabled default button blocks implicit submission #}
-            <button type="submit" disabled hidden aria-hidden="true" tabindex="-1"></button>
-            <div class="fp-field" data-role="expiry-field">
-                {% call expiry_select("add", "", "sharing-add-expiry") %}{% endcall %}
-                <div class="flex gap-2" data-role="custom-expiry" hidden>
-                    <input type="date" name="expiry_date" class="input input-bordered input-sm grow" min="{{ today }}"
-                           aria-label="Expiry date" data-role="expiry-date" data-testid="sharing-add-expiry-date">
-                </div>
-            </div>
+        <div class="fp-sharing__panel">
             <ul class="fp-sharing__list" role="list">
                 {%- for person in addable %}
-                <li>
-                    <button type="button" class="fp-sharing__person" hx-post="/ui/sharing/folder/{{ folder_id }}/members"
-                            hx-vals='{"user_id": "{{ person.id }}"}' data-testid="sharing-add-user">
-                        {% call ui::avatar(person.display_name) %}{% endcall %}
-                        <span class="fp-sharing__name">{{ person.display_name }}</span>
-                    </button>
+                <li class="fp-sharing__row">
+                    {% call ui::avatar(person.display_name) %}{% endcall %}
+                    <span class="fp-sharing__name grow">{{ person.display_name }}</span>
+                    <button type="button" class="btn btn-ghost btn-sm text-primary" hx-post="/ui/sharing/folder/{{ folder_id }}/members"
+                            hx-vals='{"user_id": "{{ person.id }}"}' aria-label="Add {{ person.display_name }}"
+                            data-testid="sharing-add-user">Add</button>
                 </li>
                 {%- endfor %}
             </ul>
-        </form>
+            <div class="flex justify-end">
+                <button type="button" class="btn btn-ghost btn-sm text-primary" data-action="close-panel">Close</button>
+            </div>
+        </div>
     </details>
+    {%- endif %}
     {%- endif %}
 
     {%- if can_manage_links %}
     <h3 class="fp-sharing__heading">Links</h3>
-    <p class="fp-sharing__detail">Anyone with a link can see and download this folder's photos, without an account.</p>
     <ul class="fp-sharing__list" role="list">
         {%- for link in links %}
         <li class="fp-sharing__member" data-testid="sharing-link">
             <div class="fp-sharing__row">
                 <span class="fp-sharing__link-icon" aria-hidden="true">{% call icons::icon("link") %}{% endcall %}</span>
                 <div class="fp-sharing__who">
-                    <span class="fp-sharing__name" data-role="link-url" data-path="{{ link.path }}" data-testid="sharing-link-url">{{ link.path }}</span>
-                    <span class="fp-sharing__detail">{{ link.created_label }} · <span{% if link.expired %} class="text-error"{% endif %} data-testid="sharing-link-expiry">{{ link.expiry_label }}</span></span>
+                    <span class="fp-sharing__link-line">
+                        <span class="fp-sharing__name" data-role="link-url" data-path="{{ link.path }}" data-testid="sharing-link-url">{{ link.path }}</span>
+                        {%- if link.can_upload %}
+                        <span class="fp-sharing__chip" data-testid="sharing-link-upload">Can add photos</span>
+                        {%- endif %}
+                    </span>
+                    <span class="fp-sharing__detail{% if link.expired %} text-error{% endif %}" data-testid="sharing-link-expiry">{{ link.expiry_label }}</span>
                 </div>
                 <button type="button" class="btn btn-ghost btn-circle" data-action="copy-link" aria-label="Copy link"
                         data-testid="sharing-link-copy">{% call icons::icon("content_copy") %}{% endcall %}</button>
-                <button type="button" class="btn btn-ghost btn-circle" data-action="remove" aria-label="Remove link"
-                        data-testid="sharing-link-remove">{% call icons::icon("delete") %}{% endcall %}</button>
+                <button type="button" class="btn btn-ghost btn-circle" data-action="toggle-menu" aria-expanded="false"
+                        aria-label="Link options" data-testid="sharing-link-menu">{% call icons::icon("more_vert") %}{% endcall %}</button>
             </div>
-            <div class="fp-member-menu fp-member-menu__confirm" data-role="confirm-remove" hidden>
-                <p>Remove this link? It stops working at once.</p>
-                <div class="flex gap-2 justify-end">
-                    <button type="button" class="btn btn-ghost btn-sm" data-action="cancel-remove">Cancel</button>
-                    <button type="button" class="btn btn-error btn-sm" data-action="confirm-remove"
-                            hx-delete="/ui/sharing/link/{{ link.share_id }}"
-                            data-testid="sharing-link-remove-confirm">Remove</button>
+            <div class="fp-member-menu" data-role="menu" hidden>
+                <button type="button" class="btn btn-ghost btn-sm text-error justify-start" data-action="remove"
+                        data-testid="sharing-link-remove">
+                    {% call icons::icon("delete") %}{% endcall %}
+                    Remove link
+                </button>
+                <div class="fp-member-menu__confirm" data-role="confirm-remove" hidden>
+                    <p>Remove this link? It stops working at once.</p>
+                    <div class="flex gap-2 justify-end">
+                        <button type="button" class="btn btn-ghost btn-sm" data-action="cancel-remove">Cancel</button>
+                        <button type="button" class="btn btn-error btn-sm" data-action="confirm-remove"
+                                hx-delete="/ui/sharing/link/{{ link.share_id }}"
+                                data-testid="sharing-link-remove-confirm">Remove</button>
+                    </div>
                 </div>
             </div>
         </li>
@@ -160,23 +161,32 @@
     </ul>
     <details class="fp-sharing__add" data-role="add-link">
         <summary class="fp-sharing__row fp-sharing__add-toggle" data-testid="sharing-link-add">
-            {% call icons::icon("add_link", false, "text-primary") %}{% endcall %}
-            <span class="fp-sharing__name">Create link</span>
+            <span class="fp-sharing__add-icon">{% call icons::icon("add") %}{% endcall %}</span>
+            <span class="fp-sharing__add-label">Create link</span>
         </summary>
-        <form class="fp-sharing__add-panel" hx-post="/ui/sharing/folder/{{ folder_id }}/links" novalidate>
+        <form class="fp-sharing__panel" hx-post="/ui/sharing/folder/{{ folder_id }}/links" novalidate data-role="link-form"
+              data-max-upload-date="{{ max_upload_link_date }}">
+            <fieldset class="fp-field">
+                <legend class="fp-field__label">Anyone with the link can</legend>
+                {% call ui::segmented("access", [("view", "View"), ("upload", "View and add photos")], "view") %}{% endcall %}
+            </fieldset>
             <div class="fp-field" data-role="expiry-field">
                 {% call expiry_select("link", "", "sharing-link-expiry-select") %}{% endcall %}
                 <div class="flex gap-2" data-role="custom-expiry" hidden>
                     <input type="date" name="expiry_date" class="input input-bordered input-sm grow" min="{{ today }}"
                            aria-label="Expiry date" data-role="expiry-date" data-testid="sharing-link-expiry-date">
                 </div>
+                <p class="fp-sharing__detail" data-role="upload-hint" hidden>Links that can add photos expire within 90 days.</p>
             </div>
-            <button type="submit" class="btn btn-primary btn-sm self-end" data-testid="sharing-link-create">Create link</button>
+            <div class="flex gap-2 justify-end">
+                <button type="button" class="btn btn-ghost btn-sm text-primary" data-action="close-panel">Cancel</button>
+                <button type="submit" class="btn btn-primary btn-sm" data-testid="sharing-link-create">Create link</button>
+            </div>
         </form>
     </details>
     {%- endif %}
 
     <div class="modal-action">
-        <button type="button" class="btn btn-primary" data-dialog-close data-testid="sharing-close">Done</button>
+        <button type="button" class="btn btn-outline" data-dialog-close data-testid="sharing-close">Done</button>
     </div>
 </div>

@@ -3,7 +3,8 @@
 {% import "grid/macros.html" as grids %}
 
 {# The page of a link share (`pages::link::link_page`), for anyone with the link: no navigation, no
-   selection, and the viewer only shows, downloads and shares (its guest mode, from the `link:` context). #}
+   selection, and the viewer only shows, downloads and shares (its guest mode, from the `link:` context).
+   A link that can upload also has "Add photos". #}
 
 {% block title %}{{ folder_name }} - Family Photos{% endblock %}
 {% block body_class %}fp-link-body{% endblock %}
@@ -32,6 +33,13 @@
         </div>
         <div class="fp-topbar__actions">
             {% call grids::zoom_controls(grid.zoom) %}{% endcall %}
+            {%- if let Some(url) = upload_url %}
+            <label class="btn btn-primary btn-sm" data-testid="link-add-photos">
+                {% call icons::icon("add_photo_alternate") %}{% endcall %} Add photos
+                <input type="file" multiple accept="image/*,video/*" class="sr-only" data-component="link-upload"
+                       data-upload-url="{{ url }}" data-max-file-size="{{ max_file_size }}" data-testid="link-upload-input">
+            </label>
+            {%- endif %}
             <a class="btn btn-primary btn-sm" data-component="open-in-app" hidden data-testid="link-open-app">
                 {% call icons::icon("open_in_new") %}{% endcall %} Open in the app
             </a>
@@ -42,6 +50,20 @@
         {% call grids::grid_empty(grid, "photo_library", "No photos here yet", "") %}{% endcall %}
         {% call grids::photo_grid(grid) %}{% endcall %}
     </main>
+
+    {%- if upload_url.is_some() %}
+    <div class="fp-link-upload" data-role="link-upload-status" role="status" hidden data-testid="link-upload-status">
+        <div class="fp-link-upload__text">
+            <p class="font-semibold" data-role="title"></p>
+            <p class="fp-link-upload__detail" data-role="detail" hidden></p>
+        </div>
+        <progress class="progress progress-primary w-full" max="1" value="0" data-role="progress"></progress>
+        <div class="flex justify-end">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="cancel" data-testid="link-upload-cancel">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" data-action="done" hidden data-testid="link-upload-done">Done</button>
+        </div>
+    </div>
+    {%- endif %}
 </div>
 
 {% include "viewer/root.html" %}

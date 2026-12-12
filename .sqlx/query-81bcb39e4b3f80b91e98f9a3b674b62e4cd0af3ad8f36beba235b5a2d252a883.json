@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "select f.id as \"folder_id!\", f.name as \"folder_name!\", f.owner_id,\n                fp.expires_at as \"expires_at?\", fp.can_upload\n            from folder_permissions fp\n            inner join folders f on f.id = fp.folder_id\n            where fp.token = $1 and fp.grantee_id is null\n                and (fp.expires_at is null or datetime(fp.expires_at) > datetime('now'))",
+  "describe": {
+    "columns": [
+      {
+        "name": "folder_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "folder_name!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "owner_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "folders",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "name": "expires_at?",
+        "ordinal": 3,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "folder_permissions",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "name": "can_upload",
+        "ordinal": 4,
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "folder_permissions",
+            "name": "can_upload"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "81bcb39e4b3f80b91e98f9a3b674b62e4cd0af3ad8f36beba235b5a2d252a883"
+}

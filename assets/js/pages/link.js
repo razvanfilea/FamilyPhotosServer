@@ -1,4 +1,5 @@
 import '../grid/index.js';
+import '../sharing/link-upload.js';
 import { register } from '../core/registry.js';
 
 // On Android, "Open in the app" hands the link to the app through an intent URL, which works with

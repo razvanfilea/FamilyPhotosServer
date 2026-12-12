@@ -12,7 +12,7 @@ use sqlx::SqliteExecutor;
 
 /// Larger files can't be uploaded: the server's request body limit (`DefaultBodyLimit`) is 1 GiB,
 /// and the multipart framing needs a few bytes of it.
-const MAX_FILE_SIZE: u64 = 1024 * 1024 * 1024 - 64 * 1024;
+pub(crate) const MAX_FILE_SIZE: u64 = 1024 * 1024 * 1024 - 64 * 1024;
 
 #[derive(Debug, PartialEq)]
 struct InitialFolder {

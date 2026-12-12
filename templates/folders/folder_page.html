@@ -29,7 +29,7 @@
     {%- if folder.can_share %}
     <button type="button" class="btn btn-ghost btn-circle" aria-label="Share folder"
             hx-get="/ui/dialogs/sharing/{{ folder.id }}" hx-target="#app-dialog-content" hx-swap="innerHTML"
-            data-testid="folder-share">{% call icons::icon("group") %}{% endcall %}</button>
+            data-testid="folder-share">{% call icons::icon("share") %}{% endcall %}</button>
     {%- endif %}
     {%- if folder.can_view_access %}
     <button type="button" class="btn btn-ghost btn-circle" aria-label="People with access"

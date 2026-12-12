@@ -14,8 +14,9 @@ use tokio::{fs, task};
 use tracing::{error, info};
 
 use crate::http::{AppStateRef, auth::AuthenticatedUser};
+use crate::model::folder_permission::LinkToken;
 use crate::model::photo::Photo;
-use crate::repo::{FoldersRepo, PhotosHashRepo, PhotosTransactionRepo};
+use crate::repo::{FolderPermissionsRepo, FoldersRepo, PhotosHashRepo, PhotosTransactionRepo};
 use crate::tasks::get_timestamp_for_path;
 use crate::utils::file_names::{is_safe_path_component, sanitize_file_name};
 use crate::utils::media::is_uploadable;
@@ -110,8 +111,75 @@ async fn upload_photo(
     State(state): State<AppStateRef>,
     Query(query): Query<UploadDataQuery>,
     AuthenticatedUser(user): AuthenticatedUser,
-    mut payload: Multipart,
+    payload: Multipart,
 ) -> HttpResult<impl IntoResponse> {
+    let uploader = Uploader::User {
+        user_id: &user.id,
+        folder_id: query.folder_id,
+        make_public: query.make_public,
+    };
+    let file = UploadedFile {
+        time_created: query.time_created,
+        fallback_time: query.fallback_time,
+        hash: query.hash,
+    };
+    Ok(Json(store_upload(state, uploader, file, payload).await?))
+}
+
+/// Who uploads: a logged-in user, or a guest with a link that can upload
+pub(crate) enum Uploader<'a> {
+    User {
+        user_id: &'a str,
+        folder_id: Option<i64>,
+        make_public: bool,
+    },
+    Link(LinkToken),
+}
+
+impl Uploader<'_> {
+    async fn resolve(&self, conn: &mut SqliteConnection) -> HttpResult<UploadTarget> {
+        match *self {
+            Uploader::User {
+                user_id,
+                folder_id,
+                make_public,
+            } => resolve_upload_target(conn, user_id, folder_id, make_public).await,
+            Uploader::Link(token) => {
+                let link = conn
+                    .get_link(token)
+                    .await?
+                    .filter(|link| link.can_upload)
+                    .ok_or(HttpError::NotFound)?;
+                // Like an upload into a folder shared with the guest: the photos are the owner's,
+                // and duplicates are only looked up in this folder
+                Ok(UploadTarget {
+                    photo_user_id: link.owner_id.clone(),
+                    dedup_folder_id: Some(link.folder_id),
+                    folder: Some(AccessibleFolder {
+                        id: link.folder_id,
+                        owner_id: link.owner_id,
+                        name: link.folder_name,
+                        can_upload: true,
+                        can_delete: false,
+                    }),
+                })
+            }
+        }
+    }
+}
+
+pub(crate) struct UploadedFile {
+    pub time_created: Option<OffsetDateTime>,
+    pub fallback_time: Option<OffsetDateTime>,
+    pub hash: Option<String>,
+}
+
+pub(crate) async fn store_upload(
+    state: AppStateRef,
+    uploader: Uploader<'_>,
+    file: UploadedFile,
+    mut payload: Multipart,
+) -> HttpResult<Photo> {
     let field = payload
         .next_field()
         .await
@@ -137,13 +205,12 @@ async fn upload_photo(
         // Cheap checks on a read connection: the write connection is only taken once the body
         // has been received
         let mut conn = state.read_pool.acquire().await?;
-        let target =
-            resolve_upload_target(&mut *conn, &user.id, query.folder_id, query.make_public).await?;
+        let target = uploader.resolve(&mut conn).await?;
 
-        if let Some(hash) = query.hash.as_deref().and_then(parse_hash)
+        if let Some(hash) = file.hash.as_deref().and_then(parse_hash)
             && let Some(photo) = check_existing_photo_with_hash(&mut conn, &target, &hash).await?
         {
-            return Ok(Json(photo));
+            return Ok(photo);
         }
     }
 
@@ -153,13 +220,12 @@ async fn upload_photo(
     // share revoked, or the same file uploaded by someone else: check everything again.
     let mut tx = state.write_pool.begin().await?;
 
-    let target =
-        resolve_upload_target(tx.as_mut(), &user.id, query.folder_id, query.make_public).await?;
+    let target = uploader.resolve(&mut tx).await?;
 
     if let Some(photo) =
         check_existing_photo_with_hash(&mut tx, &target, &written_file.hash).await?
     {
-        return Ok(Json(photo));
+        return Ok(photo);
     }
 
     let folder_name = target.folder.as_ref().map(|f| f.name.as_str());
@@ -168,7 +234,7 @@ async fn upload_photo(
         id: 0,
         user_id: target.photo_user_id,
         name: file_name,
-        created_at: query.time_created.unwrap_or_else(OffsetDateTime::now_utc),
+        created_at: file.time_created.unwrap_or_else(OffsetDateTime::now_utc),
         file_size: written_file.size as i64,
         folder_id: target.folder.as_ref().map(|f| f.id),
         thumb_hash: None,
@@ -198,8 +264,8 @@ async fn upload_photo(
     written_file.persist_to(&photo_path).await?;
 
     let result = async {
-        if query.time_created.is_none() {
-            photo.created_at = file_timestamp(&photo_path, query.fallback_time).await;
+        if file.time_created.is_none() {
+            photo.created_at = file_timestamp(&photo_path, file.fallback_time).await;
         }
 
         let photo = tx.insert_photo(&photo).await?;
@@ -209,15 +275,12 @@ async fn upload_photo(
     }
     .await;
 
-    match result {
-        Ok(photo) => Ok(Json(photo)),
-        Err(e) => {
-            if let Err(e) = fs::remove_file(&photo_path).await {
-                error!("Failed to remove uploaded file: {e}");
-            }
-            Err(e)
-        }
+    if result.is_err()
+        && let Err(e) = fs::remove_file(&photo_path).await
+    {
+        error!("Failed to remove uploaded file: {e}");
     }
+    result
 }
 
 async fn file_timestamp(path: &Path, fallback: Option<OffsetDateTime>) -> OffsetDateTime {

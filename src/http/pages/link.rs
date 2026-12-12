@@ -5,6 +5,7 @@ use crate::http::error::HttpResult;
 use crate::http::page_context::{PageContext, ViewerLink};
 use crate::http::pages::grid::{GridView, build_grid_view};
 use crate::http::pages::not_found;
+use crate::http::pages::upload::MAX_FILE_SIZE;
 use crate::http::prefs::Prefs;
 use crate::http::template_into_response::TemplateIntoResponse;
 use crate::http::utils::AuthSession;
@@ -24,6 +25,9 @@ struct LinkPageTemplate {
     owner_name: Option<String>,
     count_label: String,
     expiry_label: Option<String>,
+    /// Where guests' photos go, for a link that can upload
+    upload_url: Option<String>,
+    max_file_size: u64,
     grid: GridView,
 }
 
@@ -61,6 +65,8 @@ pub async fn link_page(
         expiry_label: link
             .expires_at
             .map(|expires_at| format!("Until {}", format_date(expires_at, DateStyle::Day))),
+        upload_url: link.can_upload.then(|| format!("/api/s/{token}/upload")),
+        max_file_size: MAX_FILE_SIZE,
         grid,
     }
     .try_into_response()

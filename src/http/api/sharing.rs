@@ -67,7 +67,7 @@ async fn list_folder_shares(
     Ok(Json(responses))
 }
 
-const MAX_UPLOAD_LINK_DAYS: i64 = 90;
+pub(crate) const MAX_UPLOAD_LINK_DAYS: i64 = 90;
 
 /// Links may never delete, and a link that can upload must expire within the cap
 fn check_share(

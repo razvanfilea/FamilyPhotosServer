@@ -18,15 +18,17 @@ test.describe('sharing', () => {
 
         // Add bob: view only
         await page.getByTestId('folder-share').click();
-        await expect(dialog(page)).toContainText('Manage access');
-        await expect(page.getByTestId('sharing-owner')).toContainText('Alice');
-        await expect(page.getByTestId('sharing-owner')).toContainText('Owner');
-        await expect(page.getByTestId('sharing-add-user')).toContainText(['Bob', 'Carol', 'Dave', 'Erin']);
+        await expect(dialog(page)).toContainText(`Share “${name}”`);
+        await expect(page.getByTestId('sharing-owner')).toHaveText('Alice (you) · owner');
         await page.getByTestId('sharing-add').click();
-        await page.getByTestId('sharing-add-user').filter({ hasText: 'Bob' }).click();
+        await expect(page.getByTestId('sharing-add-user')).toHaveCount(OTHER_USERS.length);
+        await page.getByRole('button', { name: 'Add Bob' }).click();
         await expect(page.getByTestId('toast')).toHaveText(/Member added/);
         await expect(member(page, 'Bob').getByTestId('sharing-permission')).toHaveText('View only');
+        await expect(member(page, 'Bob').getByTestId('sharing-expiry-label')).toHaveCount(0);
+        // The list stays open for the next person
         await expect(page.getByTestId('sharing-add-user')).toHaveCount(OTHER_USERS.length - 1);
+        await expect(page.getByTestId('sharing-add-user').first()).toBeVisible();
         await expect(page.getByTestId('folder-badge')).toContainText('Shared (1)');
 
         // He sees it under Shared, without upload
@@ -71,14 +73,14 @@ test.describe('sharing', () => {
         await gotoReady(page, `/folders/${id}`);
         await page.getByTestId('folder-share').click();
         await page.getByTestId('sharing-add').click();
-        await page.getByTestId('sharing-add-expiry').selectOption('week');
-        await page.getByTestId('sharing-add-user').filter({ hasText: 'Bob' }).click();
+        await page.getByRole('button', { name: 'Add Bob' }).click();
         await expect(page.getByTestId('toast')).toHaveText(/Member added/);
+        await member(page, 'Bob').getByTestId('sharing-member-menu').click();
+        await member(page, 'Bob').getByTestId('sharing-expiry').selectOption('week');
         await expect(member(page, 'Bob').getByTestId('sharing-expiry-label')).toHaveText(/^Expires \d{1,2} \w{3} \d{4}$/);
         const week = await member(page, 'Bob').getByTestId('sharing-expiry-label').textContent();
 
         // Another preset
-        await member(page, 'Bob').getByTestId('sharing-member-menu').click();
         await member(page, 'Bob').getByTestId('sharing-expiry').selectOption('month');
         await expect(member(page, 'Bob').getByTestId('sharing-expiry-label')).not.toHaveText(week!);
 
@@ -100,18 +102,15 @@ test.describe('sharing', () => {
         await expect(member(page, 'Bob').getByTestId('sharing-permission')).toHaveText('View only');
     });
 
-    test('Enter in the custom date field does not add anybody', async ({ alicePage: page, folders }) => {
-        const id = await folders.create('alice', folders.name('Enter key'));
+    test('one add panel is open at a time', async ({ alicePage: page, folders }) => {
+        const id = await folders.create('alice', folders.name('Panels'));
         await gotoReady(page, `/folders/${id}`);
         await page.getByTestId('folder-share').click();
         await page.getByTestId('sharing-add').click();
-        await page.getByTestId('sharing-add-expiry').selectOption('custom');
-        await page.getByTestId('sharing-add-expiry-date').fill('2099-01-15');
-        await page.getByTestId('sharing-add-expiry-date').press('Enter');
-        // Nothing is submitted: a member would show up, or a toast would explain
         await expect(page.getByTestId('sharing-add-user').first()).toBeVisible();
-        await expect(page.getByTestId('sharing-member')).toHaveCount(0);
-        await expect(page.getByTestId('toast')).toHaveCount(0);
+        await page.getByTestId('sharing-link-add').click();
+        await expect(page.getByTestId('sharing-link-create')).toBeVisible();
+        await expect(page.getByTestId('sharing-add-user').first()).toBeHidden();
+        await expect(page.getByTestId('sharing-add')).toBeVisible();
     });
-
 });

@@ -231,6 +231,11 @@ impl Client<'_> {
     }
 
     async fn upload(&self, query: &str, file_name: &str, content: &[u8]) -> TestResponse {
+        self.upload_to(&format!("/api/upload?{query}"), file_name, content)
+            .await
+    }
+
+    async fn upload_to(&self, uri: &str, file_name: &str, content: &[u8]) -> TestResponse {
         const BOUNDARY: &str = "test-boundary-1234";
         let mut body = format!(
             "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
@@ -240,7 +245,7 @@ impl Client<'_> {
         body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
 
         self.send(
-            Request::post(format!("/api/upload?{query}"))
+            Request::post(uri)
                 .header(
                     header::CONTENT_TYPE,
                     format!("multipart/form-data; boundary={BOUNDARY}"),

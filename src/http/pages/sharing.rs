@@ -1,5 +1,7 @@
 use crate::http::AppStateRef;
-use crate::http::api::sharing::{create_share_for, revoke_share_for, update_share_for};
+use crate::http::api::sharing::{
+    MAX_UPLOAD_LINK_DAYS, create_share_for, revoke_share_for, update_share_for,
+};
 use crate::http::auth::AuthenticatedUser;
 use crate::http::error::{HttpError, HttpResult};
 use crate::http::fragments::{ToastKind, toast_trigger};
@@ -37,7 +39,7 @@ struct MemberView {
 struct LinkView {
     share_id: i64,
     path: String,
-    created_label: String,
+    can_upload: bool,
     expiry_label: String,
     expired: bool,
 }
@@ -56,12 +58,22 @@ struct SharingDialogTemplate {
     is_public: bool,
     can_modify: bool,
     can_manage_links: bool,
-    owner_name: String,
+    owner_label: String,
     members: Vec<MemberView>,
     links: Vec<LinkView>,
     active_member_count: usize,
     addable: Vec<UserView>,
+    add_open: bool,
     today: String,
+    max_upload_link_date: String,
+}
+
+/// What stays open when the dialog comes back after a change
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Open {
+    Nothing,
+    MemberMenu(i64),
+    AddPeople,
 }
 
 fn permission_of(can_upload: bool, can_delete: bool) -> (&'static str, &'static str) {
@@ -84,7 +96,7 @@ fn link_view(share: &FolderPermission, token: &str, now: OffsetDateTime) -> Link
     LinkView {
         share_id: share.id,
         path: format!("/s/{token}"),
-        created_label: format!("Created {}", format_date(share.created_at, DateStyle::Day)),
+        can_upload: share.can_upload,
         expiry_label: match share.expires_at {
             Some(expires_at) if expired => {
                 format!("Expired {}", format_date(expires_at, DateStyle::Day))
@@ -129,14 +141,14 @@ pub async fn sharing_dialog(
     State(state): State<AppStateRef>,
     Path(folder_id): Path<i64>,
 ) -> HttpResult<Response> {
-    render_dialog(state, &user.id, folder_id, None).await
+    render_dialog(state, &user.id, folder_id, Open::Nothing).await
 }
 
 async fn render_dialog(
     state: AppStateRef,
     user_id: &str,
     folder_id: i64,
-    open_share: Option<i64>,
+    open: Open,
 ) -> HttpResult<Response> {
     let card = state
         .read_pool
@@ -165,12 +177,12 @@ async fn render_dialog(
         .filter_map(|share| {
             let grantee = share.grantee_id.clone()?;
             let mut member = member_view(share, grantee, &users, now);
-            member.open = open_share == Some(member.share_id);
+            member.open = open == Open::MemberMenu(member.share_id);
             Some(member)
         })
         .collect();
 
-    let addable = all_users
+    let addable: Vec<UserView> = all_users
         .iter()
         .filter(|u| {
             card.owner_id.as_deref() != Some(u.id.as_str())
@@ -182,12 +194,14 @@ async fn render_dialog(
         })
         .collect();
 
-    let owner_name = card
-        .owner_id
-        .as_deref()
-        .map(|owner| users.get(owner).map_or(owner, |u| u.name.as_str()))
-        .unwrap_or_default()
-        .to_string();
+    let owner_label = match card.owner_id.as_deref() {
+        None => "Everyone in Family".to_string(),
+        Some(owner) => {
+            let name = users.get(owner).map_or(owner, |u| u.name.as_str());
+            let you = if owner == user_id { " (you)" } else { "" };
+            format!("{name}{you} · owner")
+        }
+    };
 
     SharingDialogTemplate {
         folder_id,
@@ -195,12 +209,16 @@ async fn render_dialog(
         is_public: card.owner_id.is_none(),
         can_modify: card.folder_type == FolderType::Personal,
         can_manage_links,
-        owner_name,
+        owner_label,
         active_member_count: members.iter().filter(|m| !m.expired).count(),
         members,
         links,
+        add_open: open == Open::AddPeople && !addable.is_empty(),
         addable,
         today: now.date().to_string(),
+        max_upload_link_date: (now + time::Duration::days(MAX_UPLOAD_LINK_DAYS - 1))
+            .date()
+            .to_string(),
     }
     .try_into_response()
 }
@@ -209,10 +227,10 @@ async fn changed(
     state: AppStateRef,
     user: &User,
     folder_id: i64,
-    open_share: Option<i64>,
+    open: Open,
     message: &str,
 ) -> HttpResult<Response> {
-    let dialog = render_dialog(state, &user.id, folder_id, open_share).await?;
+    let dialog = render_dialog(state, &user.id, folder_id, open).await?;
     Ok((toast_trigger(message, ToastKind::Success), dialog).into_response())
 }
 
@@ -249,13 +267,10 @@ fn one_month_later(now: OffsetDateTime) -> OffsetDateTime {
     Date::from_calendar_date(year, month, day).map_or(now, |date| now.replace_date(date))
 }
 
+/// Added view only and without expiry; both are changed in the member's menu
 #[derive(Debug, Deserialize)]
 pub struct AddMemberForm {
     user_id: String,
-    #[serde(default)]
-    expiry: String,
-    #[serde(default)]
-    expiry_date: String,
 }
 
 pub async fn add_member(
@@ -264,8 +279,6 @@ pub async fn add_member(
     Path(folder_id): Path<i64>,
     Form(form): Form<AddMemberForm>,
 ) -> HttpResult<Response> {
-    let expires_at =
-        parse_expiry(&form.expiry, &form.expiry_date, OffsetDateTime::now_utc())?.flatten();
     create_share_for(
         state,
         &user,
@@ -274,15 +287,18 @@ pub async fn add_member(
             grantee_id: Some(form.user_id),
             can_upload: false,
             can_delete: false,
-            expires_at,
+            expires_at: None,
         },
     )
     .await?;
-    changed(state, &user, folder_id, None, "Member added").await
+    changed(state, &user, folder_id, Open::AddPeople, "Member added").await
 }
 
 #[derive(Debug, Deserialize)]
 pub struct CreateLinkForm {
+    /// `view`, or `upload` to also let guests add photos
+    #[serde(default)]
+    access: String,
     #[serde(default)]
     expiry: String,
     #[serde(default)]
@@ -295,6 +311,11 @@ pub async fn create_link(
     Path(folder_id): Path<i64>,
     Form(form): Form<CreateLinkForm>,
 ) -> HttpResult<Response> {
+    let can_upload = match form.access.as_str() {
+        "" | "view" => false,
+        "upload" => true,
+        _ => return Err(HttpError::BadRequest("Invalid access".to_string())),
+    };
     let expires_at =
         parse_expiry(&form.expiry, &form.expiry_date, OffsetDateTime::now_utc())?.flatten();
     create_share_for(
@@ -303,13 +324,13 @@ pub async fn create_link(
         CreateShareRequest {
             folder_id,
             grantee_id: None,
-            can_upload: false,
+            can_upload,
             can_delete: false,
             expires_at,
         },
     )
     .await?;
-    changed(state, &user, folder_id, None, "Link created").await
+    changed(state, &user, folder_id, Open::Nothing, "Link created").await
 }
 
 /// A link of a folder whose sharing the user manages: their own, or a Family folder
@@ -344,7 +365,7 @@ pub async fn remove_link(
 ) -> HttpResult<Response> {
     let folder_id = managed_link_folder(state, &user, share_id).await?;
     revoke_share_for(state, &user, share_id).await?;
-    changed(state, &user, folder_id, None, "Link removed").await
+    changed(state, &user, folder_id, Open::Nothing, "Link removed").await
 }
 
 #[derive(Debug, Deserialize)]
@@ -390,7 +411,7 @@ pub async fn set_permission(
         state,
         &user,
         folder_id,
-        Some(share_id),
+        Open::MemberMenu(share_id),
         "Permissions updated",
     )
     .await
@@ -413,7 +434,7 @@ pub async fn set_expiry(
     let Some(expires_at) =
         parse_expiry(&form.expiry, &form.expiry_date, OffsetDateTime::now_utc())?
     else {
-        return render_dialog(state, &user.id, folder_id, Some(share_id)).await;
+        return render_dialog(state, &user.id, folder_id, Open::MemberMenu(share_id)).await;
     };
     let share = state
         .read_pool
@@ -437,7 +458,7 @@ pub async fn set_expiry(
         state,
         &user,
         folder_id,
-        Some(share_id),
+        Open::MemberMenu(share_id),
         "Permissions updated",
     )
     .await
@@ -450,7 +471,7 @@ pub async fn remove_member(
 ) -> HttpResult<Response> {
     let folder_id = owned_share_folder(state, &user, share_id).await?;
     revoke_share_for(state, &user, share_id).await?;
-    changed(state, &user, folder_id, None, "Member removed").await
+    changed(state, &user, folder_id, Open::Nothing, "Member removed").await
 }
 
 #[cfg(test)]
@@ -549,13 +570,7 @@ mod ui_tests {
         let expiry = format!("/ui/sharing/share/{share}/expiry");
 
         for (uri, body, status, message) in [
-            (
-                &add,
-                "user_id=carol&expiry=custom&expiry_date=",
-                StatusCode::BAD_REQUEST,
-                "Pick an expiry date",
-            ),
-            (&add, "user_id=bob&expiry=none", StatusCode::CONFLICT, ""),
+            (&add, "user_id=bob", StatusCode::CONFLICT, ""),
             (&permission, "permission=admin", StatusCode::BAD_REQUEST, ""),
             (
                 &expiry,
@@ -573,7 +588,7 @@ mod ui_tests {
         for user in ["bob", "carol"] {
             let client = server.login(user).await;
             for (method, uri, body) in [
-                (Method::POST, &add, "user_id=carol&expiry=none"),
+                (Method::POST, &add, "user_id=carol"),
                 (Method::POST, &permission, "permission=view"),
                 (Method::POST, &expiry, "expiry=day"),
                 (Method::DELETE, &format!("/ui/sharing/share/{share}"), ""),
@@ -590,9 +605,58 @@ mod ui_tests {
             .form(
                 Method::POST,
                 &format!("/ui/sharing/folder/{family}/members"),
-                "user_id=bob&expiry=none",
+                "user_id=bob",
             )
             .await
             .assert_status(StatusCode::BAD_REQUEST);
+    }
+
+    #[sqlx::test]
+    async fn test_ui_create_link_access(pool: SqlitePool) {
+        let server = TestServer::new(pool).await;
+        let alice = server.login("alice").await;
+        let folder = create_test_folder(server.pool(), Some("alice"), "Party")
+            .await
+            .id;
+        let create = format!("/ui/sharing/folder/{folder}/links");
+
+        for (body, status, message) in [
+            (
+                "access=admin&expiry=week",
+                StatusCode::BAD_REQUEST,
+                "Invalid access",
+            ),
+            (
+                "access=upload&expiry=none",
+                StatusCode::BAD_REQUEST,
+                "must expire within 90 days",
+            ),
+            (
+                "access=upload&expiry=custom&expiry_date=2099-01-01",
+                StatusCode::BAD_REQUEST,
+                "must expire within 90 days",
+            ),
+            (
+                "access=upload&expiry=month",
+                StatusCode::OK,
+                "Can add photos",
+            ),
+            ("access=view&expiry=none", StatusCode::OK, ""),
+        ] {
+            let response = alice.form(Method::POST, &create, body).await;
+            assert_eq!(response.status, status, "{body}");
+            assert!(response.text().contains(message), "{body}");
+        }
+
+        let links: Vec<(bool, bool)> = server
+            .pool()
+            .get_shares_for_folder(folder)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|share| (share.can_upload, share.expires_at.is_some()))
+            .collect();
+        assert_eq!(links.len(), 2);
+        assert!(links.contains(&(true, true)) && links.contains(&(false, false)));
     }
 }
