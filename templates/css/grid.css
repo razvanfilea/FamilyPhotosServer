@@ -392,56 +392,6 @@
         font-weight: 600;
         color: white;
     }
-
-    /* ---------- Month picker dialog ---------- */
-
-    .fp-month-picker {
-        display: flex;
-        flex-direction: column;
-        max-height: min(60dvh, 28rem);
-        margin-top: 0.75rem;
-        overflow-y: auto;
-    }
-
-    .fp-month-picker__row {
-        display: flex;
-        align-items: center;
-        gap: 1rem;
-        width: 100%;
-        padding: 0.5rem;
-        border-radius: 1rem;
-        text-align: left;
-        cursor: pointer;
-
-        &:hover,
-        &:focus-visible {
-            background-color: color-mix(in oklab, var(--color-base-content) 8%, transparent);
-        }
-    }
-
-    .fp-month-picker__cover {
-        flex: none;
-        width: 56px;
-        height: 56px;
-        border-radius: 12px;
-        object-fit: cover;
-        background-color: var(--color-base-300);
-    }
-
-    .fp-month-picker__text {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-    }
-
-    .fp-month-picker__label {
-        font-weight: 500;
-    }
-
-    .fp-month-picker__count {
-        font-size: 0.875rem;
-        color: var(--color-neutral-content);
-    }
 }
 
 @keyframes fp-check-pop {

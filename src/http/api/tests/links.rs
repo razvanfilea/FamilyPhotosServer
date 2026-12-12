@@ -99,12 +99,6 @@ async fn test_link_fragments_and_neighbors(pool: SqlitePool) {
         .text();
     assert!(html.contains(&format!(r#"src="/api/s/{token}/preview/{shared_1}""#)));
     assert!(!html.contains(r#"data-owner="bob""#));
-    let html = guest
-        .get(&format!("/ui/grid/month-picker?ctx=link:{token}"))
-        .await
-        .assert_status(StatusCode::OK)
-        .text();
-    assert!(html.contains(&format!(r#"src="/api/s/{token}/preview/{shared_1}""#)));
 
     let json = guest
         .get(&format!(
@@ -136,7 +130,6 @@ async fn test_link_fragments_and_neighbors(pool: SqlitePool) {
             "/ui/grid/month?ctx=folder:{}&month=2024-06",
             data.shared_folder
         ),
-        "/ui/grid/month-picker?ctx=timeline:all".to_string(),
         format!("/api/context/neighbors?ctx=folder:{}", data.shared_folder),
         "/api/context/ids?ctx=timeline:all".to_string(),
         format!("/api/context/ids?ctx=timeline:all&x=link:{token}"),

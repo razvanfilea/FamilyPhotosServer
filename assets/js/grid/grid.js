@@ -3,7 +3,7 @@
 // load their tiles from /ui/grid/month when they come near the viewport and drop them again when
 // they are far away.
 //
-// The element API, `element.fpGrid`, is what the fast scroller, the month picker, the selection
+// The element API, `element.fpGrid`, is what the fast scroller, the selection
 // and the viewer use: no globals.
 
 import { register } from '../core/registry.js';
@@ -457,9 +457,6 @@ register('photo-grid', (root) => {
 
         const total = Math.max(0, Number(root.dataset.total) - removedCount);
         renumber();
-        // The month picker is offered with more than two months (as the server renders it)
-        const pickable = sectionElements().length > 2;
-        for (const button of root.querySelectorAll('[data-action="month-picker"]')) button.hidden = !pickable;
         invalidateLayout();
         ensureRoving();
 

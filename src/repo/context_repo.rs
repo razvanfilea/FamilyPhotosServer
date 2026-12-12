@@ -40,13 +40,6 @@ pub struct MonthSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
-pub struct MonthCover {
-    pub month: String,
-    pub count: i64,
-    pub cover_photo_id: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct MemorySummary {
     pub years_ago: u32,
     pub count: i64,
@@ -259,26 +252,6 @@ pub trait ContextRepo<'c>: SqliteExecutor<'c> {
         qb.build_query_as().fetch_one(self).await
     }
 
-    async fn context_month_covers(
-        self,
-        me: &str,
-        ctx: &PhotoListContext,
-    ) -> sqlx::Result<Vec<MonthCover>> {
-        let mut qb = QueryBuilder::new(
-            "select month, count(*) as count, max(case when rn = 1 then id end) as cover_photo_id from (select p.id, ",
-        );
-        qb.push(MONTH_EXPR)
-            .push(" as month, row_number() over (partition by ")
-            .push(MONTH_EXPR)
-            .push(" order by ")
-            .push(order_by(ctx))
-            .push(") as rn");
-        push_from_where(&mut qb, me, ctx);
-        qb.push(") group by month order by month desc");
-
-        qb.build_query_as().fetch_all(self).await
-    }
-
     async fn context_count(self, me: &str, ctx: &PhotoListContext) -> sqlx::Result<i64> {
         let mut qb = QueryBuilder::new("select count(*)");
         push_from_where(&mut qb, me, ctx);
@@ -420,22 +393,10 @@ mod tests {
         for pair in summaries.windows(2) {
             assert!(pair[0].month > pair[1].month, "months must be newest first");
         }
-        let covers = pool.context_month_covers(ME, ctx).await.unwrap();
-        assert_eq!(
-            covers
-                .iter()
-                .map(|c| (&c.month, c.count))
-                .collect::<Vec<_>>(),
-            summaries
-                .iter()
-                .map(|s| (&s.month, s.count))
-                .collect::<Vec<_>>()
-        );
-
         if ctx.is_month_sectioned() {
             let mut concatenated = Vec::new();
             let mut start_index = 0;
-            for (summary, cover) in summaries.iter().zip(&covers) {
+            for summary in &summaries {
                 let bounds = pool
                     .context_month_bounds(ME, ctx, &summary.month)
                     .await
@@ -458,7 +419,6 @@ mod tests {
                 assert_eq!(offset, summary.count, "month {}", summary.month);
 
                 let month_photos = &concatenated[concatenated.len() - summary.count as usize..];
-                assert_eq!(month_photos[0].photo.id, cover.cover_photo_id);
 
                 let ids = pool
                     .context_ids(ME, ctx, Some(&summary.month))

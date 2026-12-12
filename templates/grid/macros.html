@@ -24,11 +24,6 @@
                 <span class="month__select-on">{% call icons::icon("check_circle", true) %}{% endcall %}</span>
             </button>
             {%- endif %}
-            {%- if grid.sections.len() > 2 %}
-            <button type="button" class="month__button" data-action="month-picker" data-testid="month-picker-open" aria-label="Choose a month" aria-haspopup="dialog" hx-get="/ui/grid/month-picker?ctx={{ grid.context_key }}" hx-target="#app-dialog-content" hx-swap="innerHTML">
-                {%- call icons::icon("calendar_month") %}{% endcall -%}
-            </button>
-            {%- endif %}
         </header>
     {%- endif %}
         <div class="month__grid" style="--count: {{ section.count }}">

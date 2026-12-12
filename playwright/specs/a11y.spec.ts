@@ -88,14 +88,6 @@ test.describe('open states', () => {
         await expectAccessible(page);
     });
 
-    test('month picker', async ({ alicePage: page }) => {
-        await gotoReady(page, '/');
-        await grid(page);
-        await page.getByTestId('month-picker-open').first().click();
-        await expect(page.locator('dialog[open]')).toBeVisible();
-        await expectAccessible(page);
-    });
-
     test('sharing dialog', async ({ alicePage: page }) => {
         await gotoReady(page, `/folders/${folderId('Holiday')}`);
         await page.getByTestId('folder-share').click();

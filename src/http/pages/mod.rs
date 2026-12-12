@@ -106,7 +106,6 @@ pub fn router(app_state: AppStateRef) -> Router {
 
     let context_fragments_router = Router::new()
         .route("/ui/grid/month", get(grid::month_page))
-        .route("/ui/grid/month-picker", get(grid::month_picker))
         .route_layer(middleware::from_fn(fragments::require_login_unless_link));
 
     let unauthenticated_router = Router::new()

@@ -30,7 +30,6 @@ replay_5
 forward_5
 zoom_in
 zoom_out
-calendar_month
 unfold_more
 person
 family_restroom

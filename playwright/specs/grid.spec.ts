@@ -386,37 +386,6 @@ test.describe('fast scroller', () => {
 
 });
 
-test.describe('month picker', () => {
-
-    test('lists the months and jumps to the chosen one', async ({ alicePage: page }) => {
-        await gotoGrid(page);
-        // Read the months from the page: other specs make photos public while this runs
-        const expected = await sections(page).evaluateAll((elements) => elements.map((element) => {
-            const { month, label, count } = (element as HTMLElement).dataset;
-            return { month: month!, label: label!, count: Number(count) };
-        }));
-        await expect(page.getByTestId('month-picker-open')).toHaveCount(expected.length);
-
-        await page.getByTestId('month-picker-open').first().click();
-        const dialog = page.getByTestId('app-dialog');
-        await expect(dialog).toBeVisible();
-        await expect(page.getByRole('heading', { name: 'Select a Month' })).toBeVisible();
-        const rows = page.getByTestId('month-picker-row');
-        await expect(rows).toHaveCount(expected.length);
-        await expect(rows.first()).toContainText(expected[0].label);
-        await expect(rows.first()).toContainText(`${expected[0].count} photo`);
-
-        const middle = Math.floor(expected.length / 2);
-        await rows.nth(middle).click();
-        await expect(dialog).toBeHidden();
-
-        const section = page.locator(`[data-month="${expected[middle].month}"]`);
-        await expect(section).toHaveAttribute('data-loaded', 'true');
-        await expect.poll(() => section.evaluate((element) =>
-            Math.abs(element.getBoundingClientRect().top - window.innerHeight * 0.2))).toBeLessThanOrEqual(2);
-    });
-});
-
 test.describe('ensureLoaded', () => {
     test('settles when the load is aborted because the section went far away', async ({ alicePage: page }) => {
         await page.setViewportSize({ width: 1280, height: 500 });
@@ -589,7 +558,7 @@ test.describe('keyboard', () => {
         expect(await tiles(page).evaluateAll((all) => all.filter((tile) => tile.tabIndex === 0).length)).toBe(1);
 
         // The month header's buttons come before the tiles
-        await sections(page).first().getByTestId('month-picker-open').focus();
+        await sections(page).first().getByTestId('month-select').focus();
         await page.keyboard.press('Tab');
         await expect(tiles(page).first()).toBeFocused();
 

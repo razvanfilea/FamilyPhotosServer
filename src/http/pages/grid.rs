@@ -246,50 +246,6 @@ pub async fn month_page(
     .try_into_response()
 }
 
-struct MonthPickerRow {
-    month: String,
-    label_with_year: String,
-    count_label: String,
-    cover_photo_id: i64,
-}
-
-#[derive(Template)]
-#[template(path = "grid/month_picker.html")]
-struct MonthPickerTemplate {
-    media_base: String,
-    rows: Vec<MonthPickerRow>,
-}
-
-pub async fn month_picker(
-    State(state): State<AppStateRef>,
-    context: ContextQuery,
-) -> HttpResult<Response> {
-    let me = context.user_id();
-    let ctx = context.0;
-    if !ctx.is_month_sectioned() {
-        return Err(HttpError::BadRequest("This list has no months".to_string()));
-    }
-
-    let rows = state
-        .read_pool
-        .context_month_covers(me, &ctx)
-        .await?
-        .into_iter()
-        .map(|summary| MonthPickerRow {
-            label_with_year: month_labels(&summary.month).1,
-            month: summary.month,
-            count_label: plural(summary.count, "photo"),
-            cover_photo_id: summary.cover_photo_id,
-        })
-        .collect();
-
-    MonthPickerTemplate {
-        media_base: ctx.media_base(),
-        rows,
-    }
-    .try_into_response()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -624,7 +580,6 @@ mod tests {
             "/ui/grid/month?ctx=timeline:all&month=2024-06&offset=-1",
             "/ui/grid/month?ctx=nonsense&month=2024-06",
             "/ui/grid/month",
-            "/ui/grid/month-picker?ctx=trash",
         ] {
             alice.get(uri).await.assert_status(StatusCode::BAD_REQUEST);
         }
@@ -650,52 +605,21 @@ mod tests {
         assert_eq!(body.matches(r#"data-testid="photo-tile""#).count(), 1);
 
         bob.get(&uri).await.assert_status(StatusCode::NOT_FOUND);
-        bob.get(&format!("/ui/grid/month-picker?ctx=folder:{folder_id}"))
-            .await
-            .assert_status(StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test]
     async fn test_fragments_redirect_to_login_when_logged_out(pool: SqlitePool) {
         let server = TestServer::new(pool).await;
 
-        for uri in [
-            "/ui/grid/month?ctx=timeline:all&month=2024-06",
-            "/ui/grid/month-picker?ctx=timeline:all",
-        ] {
-            let request = Request::get(uri)
-                .header("hx-current-url", "http://localhost:8080/?filter=family")
-                .body(Body::empty())
-                .unwrap();
-            let response = server.anonymous().send(request).await;
-            assert_eq!(response.status, StatusCode::UNAUTHORIZED, "{uri}");
-            assert_eq!(
-                response.headers["hx-redirect"],
-                "/login?next=%2F%3Ffilter%3Dfamily"
-            );
-        }
-    }
-
-    #[sqlx::test]
-    async fn test_month_picker_lists_every_month(pool: SqlitePool) {
-        let server = TestServer::new(pool).await;
-        let ids = insert_photos(server.pool(), &sample_times(), None).await;
-        let alice = server.login("alice").await;
-
-        let body = alice
-            .get("/ui/grid/month-picker?ctx=timeline:all")
-            .await
-            .assert_status(StatusCode::OK)
-            .text();
-        assert!(body.contains("Select a Month"));
-        assert_eq!(body.matches(r#"data-testid="month-picker-row""#).count(), 3);
-        assert!(body.contains(r#"data-month="2024-06""#));
-        assert!(body.contains("June 2024"));
-        assert!(body.contains("3 photos"));
-        assert!(body.contains("1 photo<"));
-        assert!(body.contains(&format!("/api/preview/{}", ids[1])));
-        let june = body.find("2024-06").unwrap();
-        let december = body.find("2022-12").unwrap();
-        assert!(june < december, "newest month first");
+        let request = Request::get("/ui/grid/month?ctx=timeline:all&month=2024-06")
+            .header("hx-current-url", "http://localhost:8080/?filter=family")
+            .body(Body::empty())
+            .unwrap();
+        let response = server.anonymous().send(request).await;
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            response.headers["hx-redirect"],
+            "/login?next=%2F%3Ffilter%3Dfamily"
+        );
     }
 }
