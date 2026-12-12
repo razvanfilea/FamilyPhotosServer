@@ -68,7 +68,7 @@ async fn test_upload_timestamps_and_names(pool: SqlitePool) {
     assert_eq!(count().await, before);
     assert!(!server.state.storage.resolve_photo("alice/passwd").exists());
 
-    for name in ["..hidden", " .. ", "   "] {
+    for name in ["..hidden.jpg", " ..jpg "] {
         let json = alice
             .upload("", name, name.as_bytes())
             .await
@@ -294,5 +294,30 @@ async fn test_upload_folder_permissions(pool: SqlitePool) {
             };
             assert_eq!(json["user_id"], owner, "{folder_id}");
         }
+    }
+}
+
+#[sqlx::test]
+async fn test_upload_only_photos_and_videos(pool: SqlitePool) {
+    let server = TestServer::new(pool).await;
+    let alice = server.login("alice").await;
+    for (name, status) in [
+        ("beach.JPG", StatusCode::OK),
+        ("portrait.heic", StatusCode::OK),
+        ("raw.dng", StatusCode::OK),
+        ("clip.mp4", StatusCode::OK),
+        ("clip.MOV", StatusCode::OK),
+        ("page.html", StatusCode::BAD_REQUEST),
+        ("script.js", StatusCode::BAD_REQUEST),
+        ("drawing.svg", StatusCode::BAD_REQUEST),
+        ("notes.txt", StatusCode::BAD_REQUEST),
+        ("no_extension", StatusCode::BAD_REQUEST),
+        ("   ", StatusCode::BAD_REQUEST),
+        ("photo.jpg.exe", StatusCode::BAD_REQUEST),
+    ] {
+        alice
+            .upload("", name, name.as_bytes())
+            .await
+            .assert_status(status);
     }
 }

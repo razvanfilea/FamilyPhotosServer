@@ -18,6 +18,7 @@ use crate::model::photo::Photo;
 use crate::repo::{FoldersRepo, PhotosHashRepo, PhotosTransactionRepo};
 use crate::tasks::get_timestamp_for_path;
 use crate::utils::file_names::{is_safe_path_component, sanitize_file_name};
+use crate::utils::media::is_uploadable;
 use crate::{
     http::error::{HttpError, HttpResult},
     model::folder::AccessibleFolder,
@@ -126,6 +127,11 @@ async fn upload_photo(
         return Err(HttpError::BadRequest("Invalid file name".to_string()));
     }
     let file_name = sanitize_file_name(file_name);
+    if !is_uploadable(&file_name) {
+        return Err(HttpError::BadRequest(
+            "Only photos and videos can be uploaded".to_string(),
+        ));
+    }
 
     {
         // Cheap checks on a read connection: the write connection is only taken once the body
@@ -262,7 +268,7 @@ struct CheckHashesRequest {
     hashes: Vec<String>,
     folder_id: Option<i64>,
     /// Leaving out both this and `folder_id` looks among
-    /// the user's photos and the public ones in one go 
+    /// the user's photos and the public ones in one go
     make_public: Option<bool>,
 }
 

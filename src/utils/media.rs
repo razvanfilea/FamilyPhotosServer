@@ -8,6 +8,12 @@ const VIDEO_EXTENSIONS: &[&str] = &[
 pub const BROWSER_IMAGE_EXTENSIONS: &[&str] =
     &["jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "svg"];
 
+/// What can be uploaded. SVG isn't here: it can carry scripts, and cameras don't make it.
+const UPLOAD_IMAGE_EXTENSIONS: &[&str] = &[
+    "jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "heic", "heif", "jxl", "tif", "tiff",
+    "dng", "cr2", "cr3", "nef", "arw", "orf", "rw2", "raf",
+];
+
 fn extension(name: &str) -> Option<String> {
     Path::new(name)
         .extension()
@@ -20,6 +26,10 @@ fn has_extension(name: &str, extensions: &[&str]) -> bool {
 
 pub fn is_video(name: &str) -> bool {
     has_extension(name, VIDEO_EXTENSIONS)
+}
+
+pub fn is_uploadable(name: &str) -> bool {
+    has_extension(name, UPLOAD_IMAGE_EXTENSIONS) || is_video(name)
 }
 
 pub fn is_browser_image(name: &str) -> bool {
