@@ -14,7 +14,7 @@ use tracing::{error, info};
 
 use crate::http::AppStateRef;
 use crate::previews::generate_all_previews;
-use crate::repo::{EventLogRepo, FolderEventLogRepo, PhotosRepo};
+use crate::repo::{EventLogRepo, FolderEventLogRepo, FolderPermissionsRepo, PhotosRepo};
 pub use crate::tasks::hash::compute_photos_hash;
 pub use crate::tasks::thumb_hash::generate_thumb_hashes;
 pub use crate::tasks::timestamp_parsing::set_time_zone;
@@ -56,6 +56,12 @@ pub fn start_periodic_tasks(
 
             if let Err(e) = cleanup_trash(app_state).await {
                 error!("Failed to cleanup trash: {e}");
+            }
+
+            match app_state.write_pool.delete_expired_links().await {
+                Ok(0) => {}
+                Ok(count) => info!("Deleted {count} expired links"),
+                Err(e) => error!("Failed to delete expired links: {e}"),
             }
 
             if let Err(e) = delete_invalid_photo_previews(app_state).await {

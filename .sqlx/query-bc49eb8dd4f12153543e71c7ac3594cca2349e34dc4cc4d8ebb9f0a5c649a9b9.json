@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "delete from folder_permissions\n            where grantee_id is null and expires_at is not null\n                and datetime(expires_at) <= datetime('now')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "bc49eb8dd4f12153543e71c7ac3594cca2349e34dc4cc4d8ebb9f0a5c649a9b9"
+}

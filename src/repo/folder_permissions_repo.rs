@@ -159,6 +159,17 @@ pub trait FolderPermissionsRepo<'c>: SqliteExecutor<'c> {
         .await
         .map(|r| r.rows_affected())
     }
+
+    async fn delete_expired_links(self) -> sqlx::Result<u64> {
+        sqlx::query!(
+            r#"delete from folder_permissions
+            where grantee_id is null and expires_at is not null
+                and datetime(expires_at) <= datetime('now')"#
+        )
+        .execute(self)
+        .await
+        .map(|r| r.rows_affected())
+    }
 }
 
 impl<'c, E> FolderPermissionsRepo<'c> for E where E: SqliteExecutor<'c> {}
@@ -287,6 +298,47 @@ mod tests {
             .unwrap();
         assert!(cleared.expires_at.is_none());
         assert!(cleared.can_upload);
+
+        Ok(())
+    }
+
+    #[sqlx::test]
+    async fn test_delete_expired_links(pool: SqlitePool) -> sqlx::Result<()> {
+        insert_users(&pool).await;
+        let folder = create_test_folder(&pool, Some("alice"), "mine").await;
+        let in_a_day = Some(OffsetDateTime::now_utc() + time::Duration::days(1));
+        let expired_link = pool
+            .create_share(folder.id, None, false, false, in_a_day)
+            .await?;
+        let live_link = pool
+            .create_share(folder.id, None, false, false, in_a_day)
+            .await?;
+        let forever_link = pool
+            .create_share(folder.id, None, false, false, None)
+            .await?;
+        let expired_member = pool
+            .create_share(folder.id, Some("bob"), false, false, in_a_day)
+            .await?;
+        for id in [expired_link.id, expired_member.id] {
+            sqlx::query(
+                "update folder_permissions set created_at = ?, expires_at = ? where id = ?",
+            )
+            .bind(OffsetDateTime::now_utc() - time::Duration::days(10))
+            .bind(OffsetDateTime::now_utc() - time::Duration::days(2))
+            .bind(id)
+            .execute(&pool)
+            .await?;
+        }
+
+        assert_eq!(pool.delete_expired_links().await?, 1);
+        let mut left: Vec<i64> = pool
+            .get_shares_for_folder(folder.id)
+            .await?
+            .iter()
+            .map(|s| s.id)
+            .collect();
+        left.sort();
+        assert_eq!(left, [live_link.id, forever_link.id, expired_member.id]);
 
         Ok(())
     }
