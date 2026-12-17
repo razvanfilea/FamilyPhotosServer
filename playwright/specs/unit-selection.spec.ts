@@ -80,9 +80,12 @@ test('runPool respects the limit, keeps the order and reports failures', async (
     expect(await runPool([], 4, async () => 1)).toEqual([]);
 });
 
-test('monthOf is the UTC month of a timestamp', () => {
+// The tests run in Europe/Bucharest (UTC+2 in winter, UTC+3 in summer)
+test('monthOf is the month in the time zone', () => {
     expect(monthOf(Date.UTC(2024, 5, 8, 14) / 1000)).toBe('2024-06');
-    expect(monthOf(Date.UTC(2023, 11, 31, 23, 59, 59) / 1000)).toBe('2023-12');
+    expect(monthOf(Date.UTC(2023, 11, 31, 21, 59, 59) / 1000)).toBe('2023-12');
+    expect(monthOf(Date.UTC(2023, 11, 31, 22) / 1000)).toBe('2024-01');
+    expect(monthOf(Date.UTC(2024, 2, 31, 21) / 1000)).toBe('2024-04');
 });
 
 test('summarize counts photos the user can not delete, and photos only others own', () => {

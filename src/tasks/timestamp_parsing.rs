@@ -24,13 +24,14 @@ pub fn set_time_zone(time_zone: TimeZone) {
     let _ = TIME_ZONE.set(time_zone);
 }
 
-fn time_zone() -> &'static TimeZone {
+/// The `TZ` of the server, also the time zone of every date on the web
+pub fn server_time_zone() -> &'static TimeZone {
     TIME_ZONE.get_or_init(|| TimeZone::UTC)
 }
 
 pub fn get_timestamp_for_path<P: AsRef<Path>>(path: P) -> Option<OffsetDateTime> {
     let path = path.as_ref();
-    let time_zone = time_zone();
+    let time_zone = server_time_zone();
     get_json_timestamp(path)
         .and_then(|timestamp| OffsetDateTime::from_unix_timestamp(timestamp as i64).ok())
         .or_else(|| get_exif_timestamp(path, time_zone))

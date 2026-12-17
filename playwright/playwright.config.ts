@@ -8,6 +8,8 @@ import { join } from 'node:path';
 // run the suite at once. Workers inherit these variables from the runner process.
 process.env.FP_E2E_PORT ??= '8081';
 process.env.FP_E2E_RUN_DIR ??= mkdtempSync(join(tmpdir(), 'fp-e2e-'));
+// Dates are in the server's time zone: use one with an offset and daylight saving time
+process.env.TZ = 'Europe/Bucharest';
 
 const port = process.env.FP_E2E_PORT;
 const baseURL = `http://localhost:${port}`;

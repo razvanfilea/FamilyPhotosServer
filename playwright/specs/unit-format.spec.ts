@@ -27,9 +27,10 @@ test('plural', () => {
 });
 
 test.describe('formatDate', () => {
-    const date = Date.UTC(2024, 5, 8, 14, 3, 29) / 1000;
+    // The tests run in Europe/Bucharest (UTC+3 in summer)
+    const date = Date.UTC(2024, 5, 8, 11, 3, 29) / 1000;
 
-    test('formats every style in UTC', () => {
+    test('formats every style in the time zone', () => {
         expect(formatDate(date, 'monthHeader', Date.UTC(2024, 0, 1))).toBe('June');
         expect(formatDate(date, 'monthHeader', Date.UTC(2025, 0, 1))).toBe('June 2024');
         expect(formatDate(date, 'monthWithYear')).toBe('June 2024');
@@ -39,7 +40,7 @@ test.describe('formatDate', () => {
     });
 
     test('uses three-letter month abbreviations', () => {
-        expect(formatDate(Date.UTC(2024, 8, 1) / 1000, 'viewer')).toBe('1 Sep 2024 · 00:00');
+        expect(formatDate(Date.UTC(2024, 7, 31, 21) / 1000, 'viewer')).toBe('1 Sep 2024 · 00:00');
     });
 
     test('rejects unknown styles', () => {

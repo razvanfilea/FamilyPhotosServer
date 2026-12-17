@@ -1,6 +1,7 @@
 {% import "macros/icons.html" as icons %}
 <!DOCTYPE html>
-<html lang="en" data-theme="familyphotos">
+{# Every date on the web is in the server's time zone (assets/js/core/time-zone.js) #}
+<html lang="en" data-theme="familyphotos" data-tz="{{ crate::http::views::time_zone_name() }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

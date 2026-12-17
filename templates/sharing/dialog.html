@@ -4,7 +4,7 @@
 {# Who a folder is shared with, laid out like the app's "Manage access" sheet. Every change is an HTMX request
    (`/ui/sharing/…`) whose answer is this dialog again; the `sharing-dialog` component
    (assets/js/sharing/sharing-dialog.js) handles the menus, panels, copying and sharing. #}
-{# "Custom date…" shows the date input; the share ends at the end of that day (UTC) #}
+{# "Custom date…" shows the date input; the share ends at the end of that day, in the server's time zone #}
 {% macro expiry_select(id, testid, selected, options, today) -%}
 <label class="fp-sharing__label" for="{{ id }}">Expires</label>
 <select id="{{ id }}" name="expiry" class="select select-bordered w-full" data-role="expiry" data-testid="{{ testid }}">

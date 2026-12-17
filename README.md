@@ -50,7 +50,7 @@ Variables in bold **must** be specified.
 - SCAN_NEW_FILES: Scan the storage for external changes at startup and periodically [default: true]
 - BACKGROUND_THREADS_COUNT: Number of threads to use for background tasks [default: number of logical CPUs]
 - TZ: Time zone of capture times saved without one (EXIF dates without an offset, dates in file names),
-  e.g. `Europe/Bucharest` [default: the system's time zone, else UTC]
+  e.g. `Europe/Bucharest`, also the one the web shows dates in [default: the system's time zone, else UTC]
 - APP_LATEST_VERSION: The `versionCode` of the latest Android app, e.g. `303`. Set it together with `APP_APK_PATH`
   to offer the update to older apps (in the `X-App-Latest-Version` header of the photo sync)
 - APP_APK_PATH: Path to the APK of `APP_LATEST_VERSION`. Anyone can download it from `/api/app/download`, without

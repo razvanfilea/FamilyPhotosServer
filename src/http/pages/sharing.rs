@@ -6,11 +6,12 @@ use crate::http::auth::AuthenticatedUser;
 use crate::http::error::{HttpError, HttpResult};
 use crate::http::fragments::{ToastKind, toast_trigger};
 use crate::http::template_into_response::TemplateIntoResponse;
-use crate::http::views::{DateStyle, format_date};
+use crate::http::views::{DateStyle, format_date, server_time};
 use crate::model::folder_permission::FolderPermission;
 use crate::model::folder_permission::{CreateShareRequest, UpdateShareRequest};
 use crate::model::user::User;
 use crate::repo::{FolderPermissionsRepo, FolderType, FoldersRepo};
+use crate::tasks::server_time_zone;
 use askama::Template;
 use axum::Form;
 use axum::extract::{Path, Query, State};
@@ -219,8 +220,8 @@ async fn render_dialog(state: AppStateRef, user_id: &str, folder_id: i64) -> Htt
         links,
         addable,
         expiry_options: expiry_options(),
-        today: now.date().to_string(),
-        max_upload_date: (now + time::Duration::days(MAX_UPLOAD_LINK_DAYS - 1))
+        today: server_time(now).date().to_string(),
+        max_upload_date: server_time(now + time::Duration::days(MAX_UPLOAD_LINK_DAYS - 1))
             .date()
             .to_string(),
     }
@@ -259,8 +260,8 @@ fn expiry_options() -> Vec<ExpiryOptionView> {
     options
 }
 
-/// One of `EXPIRY_OPTIONS` (`none`, or a number of days from now), or `custom`: the end of `date` (UTC), like every
-/// date on the web. A date in the past is refused when the share is saved.
+/// One of `EXPIRY_OPTIONS` (`none`, or a number of days from now), or `custom`: the end of `date` in the server's `TZ`,
+/// like every date on the web. A date in the past is refused when the share is saved.
 fn parse_expiry(
     choice: &str,
     date: &str,
@@ -269,11 +270,15 @@ fn parse_expiry(
     if choice == CUSTOM_EXPIRY {
         let date = Date::parse(date, format_description!("[year]-[month]-[day]"))
             .map_err(|_| HttpError::BadRequest("Pick an expiry date".to_string()))?;
-        return Ok(Some(
-            date.with_hms(23, 59, 59)
-                .map_err(|e| HttpError::Internal(e.to_string()))?
-                .assume_utc(),
-        ));
+        let end_of_day =
+            jiff::civil::date(date.year() as i16, date.month() as i8, date.day() as i8)
+                .at(23, 59, 59, 0);
+        let end_of_day = server_time_zone()
+            .to_timestamp(end_of_day)
+            .map_err(|e| HttpError::Internal(e.to_string()))?;
+        return OffsetDateTime::from_unix_timestamp(end_of_day.as_second())
+            .map(Some)
+            .map_err(|e| HttpError::Internal(e.to_string()));
     }
     let choice = if choice.is_empty() { "none" } else { choice };
     EXPIRY_OPTIONS

@@ -1,5 +1,7 @@
 // Pure helpers of the selection (no DOM), unit-tested in playwright/specs/unit-selection.spec.ts.
 
+import { zonedParts } from '../core/time-zone.js';
+
 /** Photos per `GET /api/context/neighbors?start&limit` request when resolving a range */
 const RESOLVE_CHUNK = 100;
 /** Ids per `POST /api/trash` / `/api/trash/restore` request */
@@ -80,9 +82,10 @@ export async function runPool(items, limit, work) {
     return outcomes;
 }
 
-/** `YYYY-MM` (UTC) of a unix timestamp, like the month sections of the grid */
+/** `YYYY-MM` (server time zone) of a unix timestamp, like the month sections of the grid */
 export function monthOf(unixSeconds) {
-    return new Date(unixSeconds * 1000).toISOString().slice(0, 7);
+    const { year, month } = zonedParts(unixSeconds);
+    return `${year}-${String(month).padStart(2, '0')}`;
 }
 
 /**

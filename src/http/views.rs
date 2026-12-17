@@ -1,8 +1,9 @@
 use crate::model::photo::Photo;
+use crate::tasks::server_time_zone;
 use crate::utils::media::is_video;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use time::{Month, OffsetDateTime};
+use time::{Month, OffsetDateTime, UtcOffset};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhotoTileView {
@@ -48,12 +49,32 @@ pub enum DateStyle {
     Day,
 }
 
-pub fn format_date(date: OffsetDateTime, style: DateStyle) -> String {
-    format_date_in_year(date, style, OffsetDateTime::now_utc().year())
+/// `date` in the server's `TZ`, which every date on the web is shown in
+pub fn server_time(date: OffsetDateTime) -> OffsetDateTime {
+    let offset = jiff::Timestamp::from_second(date.unix_timestamp())
+        .ok()
+        .and_then(|timestamp| {
+            UtcOffset::from_whole_seconds(server_time_zone().to_offset(timestamp).seconds()).ok()
+        })
+        .unwrap_or(UtcOffset::UTC);
+    date.to_offset(offset)
 }
 
-fn format_date_in_year(date: OffsetDateTime, style: DateStyle, current_year: i32) -> String {
-    let date = date.to_offset(time::UtcOffset::UTC);
+/// The IANA name of the server's `TZ`, for the web's JS. Empty for a POSIX rule, which `Intl` can't read
+pub fn time_zone_name() -> &'static str {
+    server_time_zone().iana_name().unwrap_or_default()
+}
+
+pub fn current_year() -> i32 {
+    server_time(OffsetDateTime::now_utc()).year()
+}
+
+pub fn format_date(date: OffsetDateTime, style: DateStyle) -> String {
+    format_date_in_year(server_time(date), style, current_year())
+}
+
+/// Formats `date` as it is, without converting it to the server's time zone
+pub fn format_date_in_year(date: OffsetDateTime, style: DateStyle, current_year: i32) -> String {
     let month = date.month();
     let (hour, minute) = (date.hour(), date.minute());
 

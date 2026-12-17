@@ -379,14 +379,15 @@ test.describe('actions', () => {
 
         const dialog = page.getByTestId('change-date-dialog');
         const input = dialog.getByTestId('change-date-input');
-        await expect(input).toHaveValue('2019-01-20T10:15');
+        // The server's time zone: Bucharest is UTC+2 in winter
+        await expect(input).toHaveValue('2019-01-20T12:15');
 
         // The server's range check is shown in the dialog
         await input.fill('1800-01-01T00:00');
         await dialog.getByTestId('change-date-save').click();
         await expect(dialog.getByTestId('change-date-error')).toHaveText('The date is out of range');
 
-        const moved = Date.UTC(2018, 11, 5, 8, 30) / 1000;
+        const moved = Date.UTC(2018, 11, 5, 6, 30) / 1000;
         await input.fill('2018-12-05T08:30');
         await dialog.getByTestId('change-date-save').click();
         await expect(dialog).toBeHidden();

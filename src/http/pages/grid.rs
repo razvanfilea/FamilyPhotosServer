@@ -3,7 +3,9 @@ use crate::http::context::{ContextQuery, PhotoListContext, is_valid_month};
 use crate::http::error::{HttpError, HttpResult};
 use crate::http::prefs::Prefs;
 use crate::http::template_into_response::TemplateIntoResponse;
-use crate::http::views::{DateStyle, PhotoTileView, format_bytes, format_date, plural};
+use crate::http::views::{
+    DateStyle, PhotoTileView, current_year, format_bytes, format_date_in_year, plural,
+};
 use crate::model::photo::Photo;
 use crate::repo::{ContextPhoto, ContextRepo};
 use askama::Template;
@@ -117,8 +119,8 @@ fn month_start(month: &str) -> Option<OffsetDateTime> {
 fn month_labels(month: &str) -> (String, String) {
     match month_start(month) {
         Some(date) => (
-            format_date(date, DateStyle::MonthHeader),
-            format_date(date, DateStyle::MonthWithYear),
+            format_date_in_year(date, DateStyle::MonthHeader, current_year()),
+            format_date_in_year(date, DateStyle::MonthWithYear, current_year()),
         ),
         None => (month.to_string(), month.to_string()),
     }

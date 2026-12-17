@@ -13,12 +13,11 @@ pub const LARGE_FILE_MIN_SIZE: i64 = 50 * 1024 * 1024;
 
 pub const CONTEXT_IDS_LIMIT: i64 = 10_000;
 
-/// The month expression used for grouping. `created_at` is always UTC ISO text, so its first 7
-/// characters are the month. Must agree with the range [`push_month_filter`] uses.
-const MONTH_EXPR: &str = "substr(p.created_at, 1, 7)";
+/// The month used for grouping, in the server's `TZ` like every date on the web (SQLite's
+/// `localtime` is the process's `TZ`). Must agree with the range [`push_month_start`] gives.
+const MONTH_EXPR: &str = "substr(datetime(p.created_at, 'localtime'), 1, 7)";
 
-const YEARS_AGO_EXPR: &str =
-    "(cast(strftime('%Y', 'now') as integer) - cast(strftime('%Y', p.created_at) as integer))";
+const YEARS_AGO_EXPR: &str = "(cast(strftime('%Y', 'now', 'localtime') as integer) - cast(strftime('%Y', p.created_at, 'localtime') as integer))";
 
 /// Same "not expired" expression as the one used by [`PhotoAccess`] queries in `photos_repo`.
 const PERMISSION_NOT_EXPIRED: &str =
@@ -122,7 +121,10 @@ fn push_predicate(qb: &mut QueryBuilder<Sqlite>, me: &str, ctx: &PhotoListContex
         PhotoListContext::Memories { years_ago, filter } => {
             push_filter_predicate(qb, me, filter);
             qb.push(" and ")
-                .push(day_of_year_window("'now'", "p.created_at"))
+                .push(day_of_year_window(
+                    "'now', 'localtime'",
+                    "p.created_at, 'localtime'",
+                ))
                 .push(" and ")
                 .push(YEARS_AGO_EXPR)
                 .push(" = ")
@@ -183,20 +185,21 @@ fn push_select_photos(qb: &mut QueryBuilder<Sqlite>, me: &str, ctx: &PhotoListCo
     push_from_where(qb, me, ctx);
 }
 
-fn next_month(month: &str) -> String {
-    let year: u32 = month[..4].parse().expect("validated month");
-    match month[5..].parse::<u32>().expect("validated month") {
-        12 => format!("{:04}-01", year + 1),
-        number => format!("{year:04}-{:02}", number + 1),
-    }
+/// The UTC start of a local month (or of the next one), as text that sorts before every
+/// `created_at` of that second. Constant, so the `created_at` indexes are used.
+fn push_month_start(qb: &mut QueryBuilder<Sqlite>, month: &str, next: bool) {
+    qb.push("strftime('%Y-%m-%dT%H:%M:%S', ")
+        .push_bind(format!("{month}-01"))
+        .push(if next { ", '+1 month'" } else { "" })
+        .push(", 'utc')");
 }
 
 fn push_month_filter(qb: &mut QueryBuilder<Sqlite>, month: Option<&str>) {
     if let Some(month) = month {
-        qb.push(" and p.created_at >= ")
-            .push_bind(month.to_owned())
-            .push(" and p.created_at < ")
-            .push_bind(next_month(month));
+        qb.push(" and p.created_at >= ");
+        push_month_start(qb, month, false);
+        qb.push(" and p.created_at < ");
+        push_month_start(qb, month, true);
     }
 }
 
@@ -239,14 +242,13 @@ pub trait ContextRepo<'c>: SqliteExecutor<'c> {
         ctx: &PhotoListContext,
         month: &str,
     ) -> sqlx::Result<(i64, i64)> {
-        let next = next_month(month);
         let mut qb = QueryBuilder::new("select coalesce(sum(p.created_at >= ");
-        qb.push_bind(next.clone())
-            .push("), 0), coalesce(sum(p.created_at >= ")
-            .push_bind(month.to_owned())
-            .push(" and p.created_at < ")
-            .push_bind(next)
-            .push("), 0)");
+        push_month_start(&mut qb, month, true);
+        qb.push("), 0), coalesce(sum(p.created_at >= ");
+        push_month_start(&mut qb, month, false);
+        qb.push(" and p.created_at < ");
+        push_month_start(&mut qb, month, true);
+        qb.push("), 0)");
         push_from_where(&mut qb, me, ctx);
 
         qb.build_query_as().fetch_one(self).await
@@ -350,7 +352,10 @@ pub trait ContextRepo<'c>: SqliteExecutor<'c> {
             .push(") as rn from photos p where ");
         push_filter_predicate(&mut qb, me, filter);
         qb.push(" and ")
-            .push(day_of_year_window("'now'", "p.created_at"))
+            .push(day_of_year_window(
+                "'now', 'localtime'",
+                "p.created_at, 'localtime'",
+            ))
             .push(") where years_ago between ")
             .push_bind(MIN_MEMORIES_YEARS_AGO)
             .push(" and ")
@@ -544,19 +549,6 @@ mod tests {
         let count = async |filter| pool.context_count("bob", &Timeline(filter)).await.unwrap();
         assert_eq!(count(PhotoFilter::Shared).await, 0);
         assert_eq!(count(PhotoFilter::Personal).await, 5);
-    }
-
-    #[test]
-    fn test_next_month() {
-        for (month, next) in [
-            ("2024-06", "2024-07"),
-            ("2024-09", "2024-10"),
-            ("2024-11", "2024-12"),
-            ("2024-12", "2025-01"),
-            ("0999-12", "1000-01"),
-        ] {
-            assert_eq!(next_month(month), next, "{month}");
-        }
     }
 
     #[sqlx::test]

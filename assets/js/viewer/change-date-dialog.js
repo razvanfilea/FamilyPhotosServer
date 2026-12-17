@@ -5,26 +5,32 @@
 //         onConfirm: (createdAt) => postJson('/api/photos/date', { photo_ids: [id], created_at: createdAt }, { silent: true }),
 //     });
 //
-// The time is UTC, like every date on the web. It resolves to what `onConfirm` returned, or null when cancelled
+// The time is in the server's time zone, like every date on the web. It resolves to what `onConfirm` returned, or null when cancelled
 // or nothing changed. If `onConfirm` throws, its message is shown and the dialog stays open. The markup is
 // templates/dialogs/change_date.html.
 
 import { closeDialog, openDialog } from '../core/dialog.js';
 import { t } from '../core/strings.js';
+import { fromZoned, zonedParts } from '../core/time-zone.js';
 
 /** Clocks that run ahead, as the server allows */
 const MAX_FUTURE_MS = 24 * 60 * 60 * 1000;
 
-/** `YYYY-MM-DDTHH:MM` in UTC, the value of a datetime-local input */
+const pad = (n) => String(n).padStart(2, '0');
+
+/** `YYYY-MM-DDTHH:MM` in the server's time zone, the value of a datetime-local input */
 export function toInputValue(unix) {
-    return new Date(unix * 1000).toISOString().slice(0, 16);
+    const { year, month, day, hour, minute } = zonedParts(unix);
+    return `${year}-${pad(month)}-${pad(day)}T${pad(hour)}:${pad(minute)}`;
 }
 
 /** @returns {number|null} Unix seconds, or null for an empty or invalid value */
 export function fromInputValue(value) {
     if (!/^\d{4,}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
-    const ms = Date.parse(`${value}:00Z`);
-    return Number.isNaN(ms) ? null : ms / 1000;
+    // Date.parse rejects impossible dates like 2024-13-40
+    if (Number.isNaN(Date.parse(`${value}:00Z`))) return null;
+    const [year, month, day, hour, minute] = value.split(/[-T:]/).map(Number);
+    return fromZoned(year, month, day, hour, minute);
 }
 
 /**

@@ -1,5 +1,6 @@
-// Formatting helpers. Dates follow the UTC "wall clock" convention (stored UTC is shown as is),
-// and must match `src/http/views.rs`.
+// Formatting helpers. Dates are in the server's time zone (`time-zone.js`), and must match `src/http/views.rs`.
+
+import { zonedParts } from './time-zone.js';
 
 const UNITS = ['KB', 'MB', 'GB', 'TB', 'PB'];
 
@@ -26,8 +27,8 @@ export function plural(count, singular, pluralForm = `${singular}s`) {
     return `${count} ${count === 1 ? singular : pluralForm}`;
 }
 
-const monthLong = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', month: 'long' });
-const weekdayLong = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' });
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+    'November', 'December'];
 
 const pad = (n) => String(n).padStart(2, '0');
 
@@ -39,22 +40,20 @@ const pad = (n) => String(n).padStart(2, '0');
  * @param {number} now current time in ms, for the current year
  */
 export function formatDate(unix, style, now = Date.now()) {
-    const date = new Date(unix * 1000);
-    const month = monthLong.format(date);
+    const { year, month: monthNumber, day, hour, minute, weekday } = zonedParts(unix);
+    const month = MONTHS[monthNumber - 1];
     const shortMonth = month.slice(0, 3);
-    const year = date.getUTCFullYear();
-    const day = date.getUTCDate();
-    const time = `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+    const time = `${pad(hour)}:${pad(minute)}`;
 
     switch (style) {
         case 'monthHeader':
-            return year === new Date(now).getUTCFullYear() ? month : `${month} ${year}`;
+            return year === zonedParts(now / 1000).year ? month : `${month} ${year}`;
         case 'monthWithYear':
             return `${month} ${year}`;
         case 'viewer':
             return `${day} ${shortMonth} ${year} · ${time}`;
         case 'long':
-            return `${weekdayLong.format(date)}, ${day} ${month} ${year} · ${time}`;
+            return `${weekday}, ${day} ${month} ${year} · ${time}`;
         case 'accessible':
             return `${day} ${shortMonth} ${year} ${time}`;
         default:
