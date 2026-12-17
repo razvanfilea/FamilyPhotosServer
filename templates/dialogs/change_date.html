@@ -1,0 +1,17 @@
+{# The change date dialog (the app's ChangeDateDialog), opened by `openChangeDateDialog` in
+   assets/js/viewer/change-date-dialog.js from the info panel. The time is UTC, like every date on the web. #}
+<template id="change-date-dialog-template">
+    <form class="date-dialog" novalidate hx-boost="false" data-testid="change-date-dialog">
+        <h2 id="app-dialog-title" class="text-lg font-semibold">Change date</h2>
+        <div class="fp-field mt-4">
+            <label class="fp-field__label" for="change-date-input">Date and time (UTC)</label>
+            <input id="change-date-input" type="datetime-local" class="input input-bordered w-full" step="60"
+                   min="1826-01-01T00:00" required data-slot="input" data-testid="change-date-input">
+            <p class="fp-field__error" role="alert" data-slot="error" data-testid="change-date-error" hidden></p>
+        </div>
+        <div class="modal-action">
+            <button type="button" class="btn btn-ghost" data-slot="cancel" data-testid="change-date-cancel">Cancel</button>
+            <button type="submit" class="btn btn-primary" data-slot="confirm" data-testid="change-date-save">Save</button>
+        </div>
+    </form>
+</template>

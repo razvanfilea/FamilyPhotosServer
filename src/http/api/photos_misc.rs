@@ -1,6 +1,6 @@
 use axum::{
     Json, Router,
-    extract::{Path, Query, State, rejection::JsonRejection},
+    extract::{Path, State, rejection::JsonRejection},
     http::StatusCode,
     response::IntoResponse,
     routing::{delete, get, post},
@@ -17,43 +17,13 @@ use crate::{
     previews,
     utils::exif::read_exif,
 };
-use time::serde::timestamp;
 
 pub fn router() -> Router<AppStateRef> {
     Router::new()
-        .route("/timestamp/{photo_id}", post(update_timestamp))
         .route("/photos/date", post(update_photos_date))
         .route("/duplicates", get(get_duplicates))
         .route("/delete/{photo_id}", delete(delete_photo))
         .route("/exif/{photo_id}", get(get_photo_exif))
-}
-
-#[derive(serde::Deserialize)]
-struct UpdateTimeQuery {
-    #[serde(with = "timestamp")]
-    time_created: OffsetDateTime,
-}
-
-async fn update_timestamp(
-    State(state): State<AppStateRef>,
-    Path(photo_id): Path<i64>,
-    Query(query): Query<UpdateTimeQuery>,
-    AuthenticatedUser(user): AuthenticatedUser,
-) -> HttpResult<impl IntoResponse> {
-    let mut tx = state.write_pool.begin().await?;
-
-    let mut photo = tx
-        .get_accessible_photo(photo_id, &user.id, PhotoAccess::Own)
-        .await?
-        .ok_or(HttpError::NotFound)?;
-
-    photo.created_at = query.time_created;
-
-    tx.update_photo(&photo).await?;
-
-    tx.commit().await?;
-
-    Ok(Json(photo))
 }
 
 #[derive(serde::Deserialize)]

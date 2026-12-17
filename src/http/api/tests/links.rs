@@ -214,8 +214,9 @@ async fn test_link_info_panel(pool: SqlitePool) {
     assert!(has_testid(&html, "viewer-info-content"));
     assert!(html.contains("shared_1"));
     assert!(html.contains("Shared by Bob"));
-    // The guest can't open the folder page
+    // The guest can't open the folder page or change the date
     assert!(!html.contains("/folders/"));
+    assert!(!has_testid(&html, "viewer-info-change-date"));
 
     for name in ["shared_trashed", "own_1", "unshared_1", "public_a"] {
         let uri = format!("/s/{token}/info/{}", data.id(name));

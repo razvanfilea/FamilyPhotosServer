@@ -62,6 +62,11 @@ export function createInfoPanel(panel, strings, onToggle, urlFor) {
             }
             load();
         },
+        /** Loads the current photo's details again, after they changed */
+        reload() {
+            delete body.dataset.photoId;
+            load();
+        },
         clear() {
             request?.abort();
             photoId = null;

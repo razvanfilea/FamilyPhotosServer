@@ -4,7 +4,13 @@
 <div class="viewer-info" data-photo-id="{{ info.photo_id }}" data-testid="viewer-info-content">
     <header class="viewer-info__header">
         <h2 {% if dialog %}id="app-dialog-title" {% endif %}class="viewer-info__name" data-testid="viewer-info-name">{{ info.name }}</h2>
-        <p class="viewer-info__date" data-testid="viewer-info-date">{{ info.date }}</p>
+        <div class="viewer-info__date-row">
+            <p class="viewer-info__date" data-testid="viewer-info-date">{{ info.date }}</p>
+            {%- if let Some(created_at) = info.changeable_date %}{% if !dialog %}
+            <button type="button" class="btn btn-ghost btn-sm" data-action="change-date" data-created-at="{{ created_at }}"
+                    data-testid="viewer-info-change-date">{% call icons::icon("edit_calendar") %}{% endcall %} Change date</button>
+            {%- endif %}{% endif %}
+        </div>
     </header>
     {%- if let Some(location) = info.location %}
     <h3 class="viewer-info__section">Location</h3>

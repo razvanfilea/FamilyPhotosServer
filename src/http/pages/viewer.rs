@@ -34,6 +34,8 @@ struct InfoPanelView {
     photo_id: i64,
     name: String,
     date: String,
+    /// The date in Unix seconds, when the user may change it (as `POST /api/photos/date` allows)
+    changeable_date: Option<i64>,
     location: Option<LocationView>,
     rows: Vec<DetailRow>,
 }
@@ -96,6 +98,15 @@ fn info_panel_view(info: PhotoInfo, user_id: Option<&str>) -> InfoPanelView {
         ..
     } = info;
     let mut rows = Vec::new();
+    let changeable_date = user_id
+        .filter(|user_id| {
+            photo.trashed_on.is_none()
+                && photo
+                    .user_id
+                    .as_deref()
+                    .is_none_or(|owner| owner == *user_id)
+        })
+        .map(|_| photo.created_at.unix_timestamp());
 
     rows.push(DetailRow {
         icon: if is_video(&photo.name) {
@@ -161,6 +172,7 @@ fn info_panel_view(info: PhotoInfo, user_id: Option<&str>) -> InfoPanelView {
     InfoPanelView {
         photo_id: photo.id,
         date: format_date(photo.created_at, DateStyle::Long),
+        changeable_date,
         name: photo.name,
         location: details.gps.map(|gps| LocationView {
             label: format!("{:.4}, {:.4}", gps.lat, gps.lon),
@@ -449,22 +461,29 @@ mod tests {
         let data = Dataset::create(server.pool()).await;
         let alice = server.login("alice").await;
 
+        // (photo, status, whether alice may change its date)
         let cases = [
-            ("own_1", StatusCode::OK),
-            ("own_trashed", StatusCode::OK),
-            ("public_a", StatusCode::OK),
-            ("shared_1", StatusCode::OK),
-            ("expired_1", StatusCode::NOT_FOUND),
-            ("unshared_1", StatusCode::NOT_FOUND),
-            ("carol_root", StatusCode::NOT_FOUND),
+            ("own_1", StatusCode::OK, true),
+            ("own_trashed", StatusCode::OK, false),
+            ("public_a", StatusCode::OK, true),
+            ("shared_1", StatusCode::OK, false),
+            ("expired_1", StatusCode::NOT_FOUND, false),
+            ("unshared_1", StatusCode::NOT_FOUND, false),
+            ("carol_root", StatusCode::NOT_FOUND, false),
         ];
-        for (name, status) in cases {
+        for (name, status, changeable) in cases {
             let response = alice
                 .get(&format!("/ui/viewer/info/{}", data.id(name)))
                 .await;
             assert_eq!(response.status, status, "{name}");
             if status == StatusCode::OK {
-                assert!(response.text().contains(name), "{name}");
+                let text = response.text();
+                assert!(text.contains(name), "{name}");
+                assert_eq!(
+                    text.contains("viewer-info-change-date"),
+                    changeable,
+                    "{name}"
+                );
             }
         }
 
@@ -491,6 +510,7 @@ mod tests {
             .await
             .text();
         assert!(text.contains(r#"id="app-dialog-title""#), "{text}");
+        assert!(!text.contains("viewer-info-change-date"), "{text}");
         assert!(text.contains("data-dialog-close"), "{text}");
 
         let page = (

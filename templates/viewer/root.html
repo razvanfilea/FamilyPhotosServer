@@ -98,10 +98,12 @@
     <script type="application/json" data-viewer-strings>
     {"photoNotFound":"Photo not found","movedToTrash":"Photo moved to trash","undo":"Undo",
      "restored":"Photo restored","deletedForever":"Photo deleted permanently","moved":"Photo moved",
+     "dateChanged":"Date changed","dateNotChanged":"You can't change this photo's date",
      "linkCopied":"Link copied","copyFailed":"Couldn't copy the link","shareFailed":"Couldn't share the photo","addFavorite":"Add to favorites",
      "removeFavorite":"Remove from favorites","play":"Play","pause":"Pause","mute":"Mute","unmute":"Unmute",
      "infoError":"Couldn't load the details"}
     </script>
 </div>
 {% include "dialogs/delete_photos.html" %}
+{% include "dialogs/change_date.html" %}
 <script type="module" src="/assets/js/viewer/index.js"></script>

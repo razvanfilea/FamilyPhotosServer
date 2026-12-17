@@ -392,8 +392,16 @@
         -webkit-line-clamp: 2;
     }
 
-    .viewer-info__date {
+    .viewer-info__date-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.25rem 0.5rem;
         margin-top: 0.25rem;
+    }
+
+    .viewer-info__date {
         font-size: 0.875rem;
         color: var(--color-neutral-content);
     }

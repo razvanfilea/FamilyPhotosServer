@@ -364,6 +364,44 @@ test.describe('actions', () => {
         await expectShowing(page, b);
     });
 
+    test('Change date moves the photo in the viewer and the grid', async ({ page, isMobile }) => {
+        test.skip(isMobile, 'Mutates judy\'s photos');
+        await loginAs(page, 'judy');
+        const [a, b] = await uploadAsCarol(page.request, [
+            { fixture: 'public/garden.jpg', name: 'judy-date-a.jpg', time: Date.UTC(2019, 0, 20, 10, 15) / 1000 },
+            { fixture: 'public/picnic.jpg', name: 'judy-date-b.jpg', time: Date.UTC(2019, 0, 10) / 1000 },
+        ]);
+        await gotoGrid(page);
+        await gotoViewer(page, `/?photo=${a}`, a);
+        await page.getByTestId('viewer-info').click();
+        const panel = page.getByTestId('viewer-info-panel');
+        await panel.getByTestId('viewer-info-change-date').click();
+
+        const dialog = page.getByTestId('change-date-dialog');
+        const input = dialog.getByTestId('change-date-input');
+        await expect(input).toHaveValue('2019-01-20T10:15');
+
+        // The server's range check is shown in the dialog
+        await input.fill('1800-01-01T00:00');
+        await dialog.getByTestId('change-date-save').click();
+        await expect(dialog.getByTestId('change-date-error')).toHaveText('The date is out of range');
+
+        const moved = Date.UTC(2018, 11, 5, 8, 30) / 1000;
+        await input.fill('2018-12-05T08:30');
+        await dialog.getByTestId('change-date-save').click();
+        await expect(dialog).toBeHidden();
+        await expect(page.getByTestId('toast').filter({ hasText: 'Date changed' })).toBeVisible();
+
+        await expect(page.getByTestId('viewer-title')).toHaveText(formatDate(moved, 'viewer'));
+        await expect(panel.getByTestId('viewer-info-date')).toHaveText(formatDate(moved, 'long'));
+        // Now older than b, so b comes before it
+        await expect(page.getByTestId('viewer-prev')).toBeVisible();
+        await page.keyboard.press('ArrowLeft');
+        await expectShowing(page, b);
+        // The grid has a section for the month that wasn't on the page
+        await expect(page.locator('[data-testid="month-section"][data-month="2018-12"]')).toHaveAttribute('data-count', '1');
+    });
+
     test('the trash context offers Restore and Delete forever', async ({ alicePage: page }) => {
         const trashed = photo('alice/alice-f.jpg');
         await gotoViewer(page, `/trash?photo=${trashed.id}&ctx=trash`, trashed.id);

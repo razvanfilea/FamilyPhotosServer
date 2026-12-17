@@ -100,10 +100,7 @@ test('the endpoints the Android app uses keep their shapes', async ({ playwright
         expect(synced0).toMatchObject({ name: 'Android', owner_id: 'frank' });
         expect(Object.keys(synced0).sort()).toEqual(['id', 'name', 'owner_id']);
 
-        // Timestamp, favourites, duplicates
-        const stamped = await json(await frank.post(`/api/timestamp/${rootId}?time_created=1700001000`));
-        expect(stamped.created_at).toBe(1_700_001_000);
-        // Bulk date change: partial success returns only the updated photos
+        // Date change (partial success returns only the updated photos), favourites, duplicates
         const dated = await json(await frank.post('/api/photos/date', {
             data: { photo_ids: [rootId, 999_999_999], created_at: 1_700_002_000 },
         }));

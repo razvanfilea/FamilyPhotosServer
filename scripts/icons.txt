@@ -37,6 +37,7 @@ group
 lock
 public
 edit
+edit_calendar
 create_new_folder
 grid_view
 view_list

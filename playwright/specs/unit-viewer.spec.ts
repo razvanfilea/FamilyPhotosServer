@@ -10,6 +10,7 @@ import {
     swipeOutcome,
     zoomAbout,
 } from '../../assets/js/viewer/math.js';
+import { fromInputValue, toInputValue } from '../../assets/js/viewer/change-date-dialog.js';
 
 test('fitContain fits the image inside the box, keeping its aspect ratio', () => {
     expect(fitContain(4000, 3000, 800, 800)).toEqual({ width: 800, height: 600 });
@@ -108,4 +109,29 @@ test('hasExtension is case-insensitive and needs a real extension', () => {
     expect(hasExtension('a.heic', extensions)).toBe(false);
     expect(hasExtension('jpg', extensions)).toBe(false);
     expect(hasExtension('.png', extensions)).toBe(false);
+});
+
+test.describe('change date input', () => {
+    test('shows the UTC date and time, without seconds', () => {
+        for (const [unix, expected] of [
+            [Date.UTC(2024, 5, 8, 14, 3, 29) / 1000, '2024-06-08T14:03'],
+            [0, '1970-01-01T00:00'],
+            [Date.UTC(1900, 0, 1) / 1000, '1900-01-01T00:00'],
+        ] as const) {
+            expect(toInputValue(unix), String(unix)).toBe(expected);
+        }
+    });
+
+    test('reads the value as UTC', () => {
+        for (const [value, expected] of [
+            ['2024-06-08T14:03', Date.UTC(2024, 5, 8, 14, 3) / 1000],
+            ['1826-01-01T00:00', Date.UTC(1826, 0, 1) / 1000],
+            ['', null],
+            ['2024-06-08', null],
+            ['2024-13-40T10:00', null],
+            ['2024-06-08T14:03:10', null],
+        ] as const) {
+            expect(fromInputValue(value), value).toBe(expected);
+        }
+    });
 });

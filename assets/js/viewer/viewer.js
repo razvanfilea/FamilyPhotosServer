@@ -24,6 +24,7 @@ import { createZoom } from './zoom.js';
 import { createVideo, SEEK_STEP } from './video.js';
 import { createInfoPanel } from './info.js';
 import { openDeleteDialog } from './delete-dialog.js';
+import { openChangeDateDialog } from './change-date-dialog.js';
 import { SWIPE_CLOSE_DISTANCE, VELOCITY_WINDOW, fitContain, hasExtension, releaseVelocity, swipeOutcome } from './math.js';
 import { reducedMotion } from '../core/dom.js';
 import { canShareFiles, shareFiles } from '../core/share.js';
@@ -803,6 +804,36 @@ register('viewer', (root) => {
         }
     }
 
+    /** The photo moves to its new place in the context, or leaves it (memories) */
+    async function changeDateCurrent() {
+        const photo = current();
+        if (!photo || isTrash() || isLink() || !isOwnOrPublic(photo)) return;
+        const updated = await openChangeDateDialog({
+            createdAt: photo.created_at,
+            onConfirm: async (createdAt) => {
+                const photos = await postJson('/api/photos/date', { photo_ids: [photo.id], created_at: createdAt },
+                    { silent: true });
+                if (!photos?.length) throw new Error(strings.dateNotChanged);
+                return photos;
+            },
+        });
+        if (!updated) return;
+        toast(strings.dateChanged, { type: 'success' });
+        source?.update(photo.id, { created_at: updated[0].created_at });
+        emit(document.body, EVENTS.photosChanged, { photos: [{ ...photo }] });
+        emit(document.body, EVENTS.photosAdded, { ids: [photo.id] });
+        if (!isOpen || !source || currentId !== photo.id) return;
+        try {
+            await source.open(photo.id);
+            if (isOpen && currentId === photo.id) render();
+        } catch (error) {
+            if (!(error instanceof ApiError && error.status === 404)) return;
+            await removeCurrentIf(photo.id);
+            emitRemoved([photo.id], contextKey);
+        }
+        info.reload();
+    }
+
     async function restoreCurrent() {
         const photo = current();
         if (!photo?.deletable || !isTrash()) return;
@@ -896,6 +927,7 @@ register('viewer', (root) => {
         restore: () => restoreCurrent().catch(() => {}),
         'delete-forever': () => deleteForeverCurrent().catch(() => {}),
         move: () => moveCurrent().catch(() => {}),
+        'change-date': () => changeDateCurrent().catch(() => {}),
         share,
         info: () => info.toggle(),
         download,
