@@ -9,7 +9,7 @@
 // In a link share's context the guests only view, download and share: no favorites, details or changes.
 
 import { register } from '../core/registry.js';
-import { ApiError, api, getJson, isAbortError, postJson } from '../core/api.js';
+import { ApiError, api, getJson, postJson } from '../core/api.js';
 import { EVENTS, emit, on } from '../core/events.js';
 import { formatDate } from '../core/format.js';
 import { isDialogOpen } from '../core/dialog.js';
@@ -26,6 +26,7 @@ import { createInfoPanel } from './info.js';
 import { openDeleteDialog } from './delete-dialog.js';
 import { SWIPE_CLOSE_DISTANCE, VELOCITY_WINDOW, fitContain, hasExtension, releaseVelocity, swipeOutcome } from './math.js';
 import { reducedMotion } from '../core/dom.js';
+import { canShareFiles, shareFiles } from '../core/share.js';
 import { isLinkContext, mediaBase } from '../core/media.js';
 
 const SCOPE = 'viewer';
@@ -61,6 +62,7 @@ const pageContext = () => document.querySelector('.photo-grid[data-context]')?.d
 
 register('viewer', (root) => {
     const strings = JSON.parse(root.querySelector('[data-viewer-strings]').textContent);
+    const shareable = canShareFiles();
     const imageExtensions = (root.dataset.imageExtensions ?? '').split(/\s+/).filter(Boolean);
     const userId = root.dataset.userId;
     const stage = root.querySelector('.viewer__stage');
@@ -340,6 +342,7 @@ register('viewer', (root) => {
         } else {
             button('delete').hidden = !photo.deletable;
             button('move').hidden = !photo.deletable;
+            button('share').hidden = !shareable;
         }
         button('prev').hidden = index <= 0;
         button('next').hidden = index >= source.total - 1;
@@ -874,25 +877,15 @@ register('viewer', (root) => {
         }
     }
 
-    /** The Web Share API with the file where it can share files (mobile), else the link */
     async function share() {
         const photo = current();
         if (!photo) return;
-        const probe = new File([], photo.name, { type: photo.is_video ? 'video/mp4' : 'image/jpeg' });
-        if (!navigator.canShare?.({ files: [probe] })) {
-            await copyLink();
-            return;
-        }
-        try {
+        await shareFiles(button('share'), async () => {
             const response = await fetch(`${media()}/download/${photo.id}`, { credentials: 'same-origin' });
             if (!response.ok) throw new ApiError(response.status, t('genericError'));
             const blob = await response.blob();
-            await navigator.share({ files: [new File([blob], photo.name, { type: blob.type })] });
-        } catch (error) {
-            if (isAbortError(error)) return;
-            // E.g. the user activation expired while a large file downloaded
-            await copyLink();
-        }
+            return [new File([blob], photo.name, { type: blob.type })];
+        }, strings.shareFailed);
     }
 
     const ACTIONS = {

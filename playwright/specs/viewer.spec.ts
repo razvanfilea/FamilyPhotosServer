@@ -383,15 +383,54 @@ test.describe('actions', () => {
         await expectShowing(page, trashed.id);
     });
 
-    test('share copies the link when files can\'t be shared', async ({ alicePage: page, isMobile }) => {
-        test.skip(isMobile, 'Clipboard permissions');
-        await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    test('Share is hidden when the browser can\'t share files', async ({ alicePage: page }) => {
+        await page.addInitScript(() => { (navigator as any).canShare = () => false; });
         const [first] = timeline('alice');
         await gotoViewer(page, `/?photo=${first.id}`, first.id);
-        await page.getByTestId('viewer-share').click();
-        await expect(page.getByTestId('toast').filter({ hasText: 'Link copied' })).toBeVisible();
-        const copied = await page.evaluate(() => navigator.clipboard.readText());
-        expect(new URL(copied).search).toBe(`?photo=${first.id}`);
+        await expect(page.getByTestId('viewer-delete')).toBeVisible();
+        await expect(page.getByTestId('viewer-share')).toBeHidden();
+    });
+
+    test('Share downloads the file, then opens the share sheet', async ({ alicePage: page }) => {
+        await page.addInitScript(() => {
+            (navigator as any).canShare = () => true;
+            (navigator as any).share = async (data: { files: File[] }) => {
+                const error = (window as any).shareError;
+                (window as any).shareError = null;
+                if (error) throw new DOMException('Share failed', error);
+                (window as any).shared = data.files.map((file) => file.name);
+            };
+        });
+        const [first] = timeline('alice');
+        await gotoViewer(page, `/?photo=${first.id}`, first.id);
+        const share = page.getByTestId('viewer-share');
+        const toast = (text: string) => page.getByTestId('toast').filter({ hasText: text });
+
+        let release = () => {};
+        await page.route('**/api/download/**', async (route) => {
+            await new Promise<void>((resolve) => { release = resolve; });
+            await route.continue();
+        });
+        await share.click();
+        await expect(share).toHaveAttribute('aria-busy', 'true');
+        await expect(share.locator('.loading-spinner')).toBeVisible();
+        release();
+        await expect.poll(() => page.evaluate(() => (window as any).shared)).toEqual([first.name]);
+        await expect(share).not.toHaveAttribute('aria-busy');
+        await page.unroute('**/api/download/**');
+
+        // The tap's activation expired during the download: a second tap shares the same file
+        await page.evaluate(() => { (window as any).shared = null; (window as any).shareError = 'NotAllowedError'; });
+        let downloads = 0;
+        page.on('request', (request) => { if (request.url().includes('/api/download/')) downloads++; });
+        await share.click();
+        await toast('Ready to share').getByRole('button', { name: 'Share' }).click();
+        await expect.poll(() => page.evaluate(() => (window as any).shared)).toEqual([first.name]);
+        expect(downloads).toBe(1);
+
+        await page.evaluate(() => { (window as any).shareError = 'DataError'; });
+        await share.click();
+        await expect(toast('Couldn\'t share the photo')).toBeVisible();
     });
 });
 

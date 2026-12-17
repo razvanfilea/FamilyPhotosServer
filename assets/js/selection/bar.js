@@ -2,6 +2,7 @@
 // selected photos and the actions of the grid's context, and runs them. It listens to
 // `fp:selection-change`, which carries the grid element (`event.target`) with its `fpSelection`.
 
+import { canShareFiles } from '../core/share.js';
 import { register } from '../core/registry.js';
 import { EVENTS, on } from '../core/events.js';
 import { toast } from '../core/toast.js';
@@ -11,16 +12,10 @@ import { s } from './strings.js';
 
 /** Actions per grid context; the other contexts show the first row */
 const ACTIONS = {
-    default: ['download', 'share', 'move', 'delete'],
-    favorites: ['unfavorite', 'download', 'share', 'move', 'delete'],
+    default: ['share', 'download', 'move', 'delete'],
+    favorites: ['unfavorite', 'share', 'download', 'move', 'delete'],
     trash: ['restore', 'delete-forever'],
 };
-
-/** Whether the browser can share files (the Share action is hidden otherwise) */
-function canShareFiles() {
-    return typeof navigator.canShare === 'function'
-        && navigator.canShare({ files: [new File([''], 'photo.jpg', { type: 'image/jpeg' })] });
-}
 
 register('selection-bar', (bar) => {
     const abort = new AbortController();
@@ -83,7 +78,7 @@ register('selection-bar', (bar) => {
         }
         running = true;
         try {
-            await runAction(name, grid.fpSelection, { userId });
+            await runAction(name, grid.fpSelection, { userId, button });
         } finally {
             running = false;
         }

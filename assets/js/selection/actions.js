@@ -8,9 +8,10 @@
 // Counts in the toasts are always those of the photos that really changed. Failed photos stay
 // selected.
 
-import { ApiError, api, isAbortError, postJson } from '../core/api.js';
+import { ApiError, api, postJson } from '../core/api.js';
 import { confirm } from '../core/dialog.js';
 import { EVENTS, emit } from '../core/events.js';
+import { shareFiles } from '../core/share.js';
 import { toast } from '../core/toast.js';
 import { openDeleteDialog } from '../viewer/delete-dialog.js';
 import { openMoveDialog } from './move-dialog.js';
@@ -209,17 +210,13 @@ async function fetchFile(id) {
     return new File([blob], name, { type: blob.type });
 }
 
-async function share(selection) {
+async function share(selection, button) {
     const ids = selection.ids();
     if (ids.length > MAX_SHARE) {
         toast(s('selectUpTo', { max: MAX_SHARE }), { type: 'info' });
         return;
     }
-    try {
-        await navigator.share({ files: await Promise.all(ids.map(fetchFile)) });
-    } catch (error) {
-        if (!isAbortError(error)) toast(s('shareFailed'), { type: 'error' });
-    }
+    await shareFiles(button, () => Promise.all(ids.map(fetchFile)), s('shareFailed'));
 }
 
 const ACTIONS = {
@@ -235,10 +232,10 @@ const ACTIONS = {
 /**
  * @param {'unfavorite' | 'download' | 'share' | 'move' | 'delete' | 'restore' | 'delete-forever'} name
  * @param {{ids: () => number[], contextKey: string, clear: () => void}} selection `element.fpSelection` of a grid
- * @param {{userId: string}} user
+ * @param {{userId: string, button: HTMLElement}} options the button shows the progress of Share
  */
-export function runAction(name, selection, { userId }) {
-    return ACTIONS[name](selection, userId);
+export function runAction(name, selection, { userId, button }) {
+    return name === 'share' ? share(selection, button) : ACTIONS[name](selection, userId);
 }
 
 /**

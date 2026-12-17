@@ -37,7 +37,7 @@ test.describe('links', () => {
             await expect(guest.getByTestId('photo-tile')).toHaveCount(1);
             await expect(guest.getByTestId('nav-rail')).toHaveCount(0);
 
-            // The viewer only shows, downloads and shares
+            // The viewer only shows and downloads (Share needs a browser that shares files)
             await guest.getByTestId('photo-tile').click();
             const viewer = guest.getByTestId('viewer');
             await expect(viewer).toHaveAttribute('data-photo-id', String(photoId));
@@ -46,7 +46,6 @@ test.describe('links', () => {
             for (const hidden of ['viewer-favorite', 'viewer-info', 'viewer-delete', 'viewer-move']) {
                 await expect(guest.getByTestId(hidden)).toBeHidden();
             }
-            await expect(guest.getByTestId('viewer-share')).toBeVisible();
             await guest.getByTestId('viewer-more').click();
             const [download] = await Promise.all([
                 guest.waitForEvent('download'),

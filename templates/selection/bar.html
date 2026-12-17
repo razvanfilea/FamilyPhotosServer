@@ -18,8 +18,8 @@
     <span class="loading loading-spinner loading-sm" data-slot="spinner" role="status" aria-label="Selecting photos" hidden></span>
     <div class="selection-bar__actions">
         {% call action("unfavorite", "favorite", "Remove from favorites") %}{% endcall %}
-        {% call action("download", "download", "Download") %}{% endcall %}
         {% call action("share", "share", "Share") %}{% endcall %}
+        {% call action("download", "download", "Download") %}{% endcall %}
         {% call action("move", "drive_file_move", "Move") %}{% endcall %}
         {% call action("delete", "delete", "Delete") %}{% endcall %}
         {% call action("restore", "restore_from_trash", "Restore") %}{% endcall %}
