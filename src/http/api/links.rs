@@ -53,9 +53,13 @@ pub fn parse_token(token: &str) -> HttpResult<LinkToken> {
 
 /// The name shown as "Shared by …", none for a Family folder
 pub async fn owner_name(state: AppStateRef, link: &LinkShare) -> Option<String> {
-    let owner_id = link.owner_id.as_deref()?;
-    let user = state.users_repo.get_user(owner_id).await;
-    Some(user.map_or_else(|| owner_id.to_string(), |user| user.name))
+    Some(user_name(state, link.owner_id.as_deref()?).await)
+}
+
+/// The display name, or the id of a user that no longer exists
+pub async fn user_name(state: AppStateRef, user_id: &str) -> String {
+    let user = state.users_repo.get_user(user_id).await;
+    user.map_or_else(|| user_id.to_string(), |user| user.name)
 }
 
 #[derive(Debug, Serialize)]
@@ -133,7 +137,7 @@ async fn link_folder(
         .into_response())
 }
 
-async fn get_link_photo(
+pub async fn get_link_photo(
     state: AppStateRef,
     token: &str,
     photo_id: i64,

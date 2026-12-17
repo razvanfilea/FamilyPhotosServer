@@ -1,5 +1,6 @@
 use crate::http::AppStateRef;
-use crate::http::api::photos_info::{PhotoInfo, load_photo_info};
+use crate::http::api::links::{get_link_photo, user_name};
+use crate::http::api::photos_info::{PhotoInfo, build_photo_info, load_photo_info};
 use crate::http::auth::AuthenticatedUser;
 use crate::http::error::HttpResult;
 use crate::http::template_into_response::TemplateIntoResponse;
@@ -59,13 +60,34 @@ pub async fn info_panel(
     let info = load_photo_info(state, &user.id, photo_id).await?;
 
     InfoPanelTemplate {
-        info: info_panel_view(info, &user.id),
+        info: info_panel_view(info, Some(&user.id)),
         dialog: query.dialog,
     }
     .try_into_response()
 }
 
-fn info_panel_view(info: PhotoInfo, user_id: &str) -> InfoPanelView {
+/// The same panel for the guests of a link share, who can download the photo anyway
+pub async fn link_info_panel(
+    State(state): State<AppStateRef>,
+    Path((token, photo_id)): Path<(String, i64)>,
+    Query(query): Query<InfoQuery>,
+) -> HttpResult<Response> {
+    let pf = get_link_photo(state, &token, photo_id).await?;
+    let owner_name = match pf.photo.user_id.as_deref() {
+        Some(user_id) => Some(user_name(state, user_id).await),
+        None => None,
+    };
+    let info = build_photo_info(state, pf.photo, pf.folder_name, owner_name, false, false).await?;
+
+    InfoPanelTemplate {
+        info: info_panel_view(info, None),
+        dialog: query.dialog,
+    }
+    .try_into_response()
+}
+
+/// `user_id` is `None` for a link's guest, who can't open the folder
+fn info_panel_view(info: PhotoInfo, user_id: Option<&str>) -> InfoPanelView {
     let PhotoInfo {
         photo,
         folder,
@@ -105,7 +127,7 @@ fn info_panel_view(info: PhotoInfo, user_id: &str) -> InfoPanelView {
             icon: "folder",
             title: folder.name,
             summary: size,
-            href: Some(format!("/folders/{}", folder.id)),
+            href: user_id.map(|_| format!("/folders/{}", folder.id)),
             muted: false,
             testid: "viewer-info-folder",
         },
@@ -121,7 +143,7 @@ fn info_panel_view(info: PhotoInfo, user_id: &str) -> InfoPanelView {
 
     let visibility = match owner {
         None => ("public", "Family".to_string()),
-        Some(owner) if owner.user_id == user_id => ("lock", "Private".to_string()),
+        Some(owner) if Some(owner.user_id.as_str()) == user_id => ("lock", "Private".to_string()),
         Some(owner) => (
             "lock",
             format!("Private · Shared by {}", owner.display_name),
@@ -368,7 +390,7 @@ mod tests {
                     ..details()
                 },
             ),
-            "alice",
+            Some("alice"),
         );
         assert_eq!(view.name, "a.jpg");
         assert_eq!(view.date, "Saturday, 1 June 2024 · 10:00");
@@ -404,7 +426,7 @@ mod tests {
                 }),
                 ..photo_info(photo(None, "clip.mp4"), owner, details())
             };
-            let view = info_panel_view(info, "alice");
+            let view = info_panel_view(info, Some("alice"));
             assert_eq!(view.rows[0].icon, "videocam");
             assert_eq!(view.rows[1].title, "Trip");
             assert_eq!(view.rows[1].href.as_deref(), Some("/folders/3"));

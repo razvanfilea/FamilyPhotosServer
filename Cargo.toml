@@ -54,6 +54,7 @@ uuid = { version = "1.29", features = ["v4"] }
 fast-thumbhash = "0.2"
 rustix = { version = "1", features = ["fs"] }
 mimalloc = "0.1"
+qrcodegen = "1.8"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

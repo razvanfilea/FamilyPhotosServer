@@ -198,6 +198,38 @@ async fn test_link_media(pool: SqlitePool) {
 }
 
 #[sqlx::test]
+async fn test_link_info_panel(pool: SqlitePool) {
+    let server = TestServer::new(pool).await;
+    let data = Dataset::create(server.pool()).await;
+    let token = create_link(server.pool(), data.shared_folder).await;
+    let guest = server.anonymous();
+    let shared = data.id("shared_1");
+
+    let response = guest
+        .get(&format!("/s/{token}/info/{shared}"))
+        .await
+        .assert_status(StatusCode::OK);
+    assert_eq!(response.header(header::REFERRER_POLICY), "no-referrer");
+    let html = response.text();
+    assert!(has_testid(&html, "viewer-info-content"));
+    assert!(html.contains("shared_1"));
+    assert!(html.contains("Shared by Bob"));
+    // The guest can't open the folder page
+    assert!(!html.contains("/folders/"));
+
+    for name in ["shared_trashed", "own_1", "unshared_1", "public_a"] {
+        let uri = format!("/s/{token}/info/{}", data.id(name));
+        guest.get(&uri).await.assert_status(StatusCode::NOT_FOUND);
+    }
+    guest
+        .get(&format!(
+            "/s/0123456789abcdef0123456789abcdef/info/{shared}"
+        ))
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test]
 async fn test_link_folder_pages(pool: SqlitePool) {
     let server = TestServer::new(pool).await;
     let folder = create_test_folder(server.pool(), Some("bob"), "Big")
@@ -248,12 +280,12 @@ async fn test_link_sharing_dialog(pool: SqlitePool) {
     let create = format!("/ui/sharing/folder/{folder}/links");
 
     let html = alice
-        .form(Method::POST, &create, "expiry=week")
+        .form(Method::POST, &create, "expiry=7")
         .await
         .assert_status(StatusCode::OK)
         .text();
     assert!(has_testid(&html, "sharing-link"));
-    assert!(html.contains("Expires "));
+    assert!(html.contains("Expires on "));
     let links: Vec<_> = server
         .pool()
         .get_shares_for_folder(folder)

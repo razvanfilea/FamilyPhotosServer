@@ -15,14 +15,20 @@ test.describe('links', () => {
         await gotoReady(page, `/folders/${id}`);
         await page.getByTestId('folder-share').click();
         await page.getByTestId('sharing-link-add').click();
-        await page.getByTestId('sharing-link-expiry-select').selectOption('week');
+        await page.getByTestId('sharing-link-expiry-select').selectOption('7');
         await page.getByTestId('sharing-link-create').click();
         await expect(page.getByTestId('toast')).toHaveText(/Link created/);
         const link = page.getByTestId('sharing-link');
         await expect(link).toHaveCount(1);
-        await expect(link.getByTestId('sharing-link-expiry')).toHaveText(/^Expires \d{1,2} \w{3} \d{4}$/);
-        const url = await link.getByTestId('sharing-link-url').textContent();
+        await expect(link.getByTestId('sharing-link-access')).toHaveText('Can view');
+        await expect(link.getByTestId('sharing-link-expiry')).toHaveText(/^Expires on \d{1,2} \w{3} \d{4}$/);
+        const url = await link.getAttribute('data-url');
         expect(url).toMatch(new RegExp(`^${baseURL}/s/[0-9a-f]{32}$`));
+        await link.getByTestId('sharing-link-qr').click();
+        await expect(link.getByTestId('sharing-link-qr-code').locator('svg')).toBeVisible();
+        await expect(link.getByTestId('sharing-link-qr-code')).toContainText(url!);
+        await link.getByRole('button', { name: 'Close' }).click();
+        await expect(link.getByTestId('sharing-link-qr-code')).toHaveCount(0);
         // Members are untouched: a link isn't one
         await expect(page.getByTestId('sharing-member')).toHaveCount(0);
 
@@ -37,15 +43,23 @@ test.describe('links', () => {
             await expect(guest.getByTestId('photo-tile')).toHaveCount(1);
             await expect(guest.getByTestId('nav-rail')).toHaveCount(0);
 
-            // The viewer only shows and downloads (Share needs a browser that shares files)
+            // The viewer only shows, downloads and gives the details (Share needs a browser that shares files)
             await guest.getByTestId('photo-tile').click();
             const viewer = guest.getByTestId('viewer');
             await expect(viewer).toHaveAttribute('data-photo-id', String(photoId));
             await expect(guest).toHaveURL(new RegExp(`/s/[0-9a-f]{32}\\?photo=${photoId}$`));
             await expect(guest.locator('.viewer-slide.is-current .viewer-slide__screen.is-ready')).toHaveCount(1);
-            for (const hidden of ['viewer-favorite', 'viewer-info', 'viewer-delete', 'viewer-move']) {
+            for (const hidden of ['viewer-favorite', 'viewer-delete', 'viewer-move']) {
                 await expect(guest.getByTestId(hidden)).toBeHidden();
             }
+            await guest.getByTestId('viewer-info').click();
+            const panel = guest.getByTestId('viewer-info-panel');
+            await expect(panel.getByTestId('viewer-info-type')).toContainText('Image');
+            // The guest can't open the folder page
+            await expect(panel.getByTestId('viewer-info-folder')).toContainText(name);
+            await expect(panel.getByTestId('viewer-info-folder').getByRole('link')).toHaveCount(0);
+            await expect(panel.getByTestId('viewer-info-visibility')).toContainText('Shared by Kim');
+            await guest.getByTestId('viewer-info-close').click();
             await guest.getByTestId('viewer-more').click();
             const [download] = await Promise.all([
                 guest.waitForEvent('download'),
@@ -61,10 +75,10 @@ test.describe('links', () => {
             await expect(guest.getByTestId('link-add-photos')).toHaveCount(0);
 
             // Removing the link stops it at once
-            await link.getByTestId('sharing-link-menu').click();
             await link.getByTestId('sharing-link-remove').click();
+            await expect(link).toContainText('Anyone with this link will lose access to the folder.');
             await link.getByTestId('sharing-link-remove-confirm').click();
-            await expect(page.getByTestId('toast').last()).toHaveText(/Link removed/);
+            await expect(page.getByTestId('toast').last()).toHaveText(/Link deleted/);
             await expect(page.getByTestId('sharing-link')).toHaveCount(0);
             const response = await guest.goto(url!);
             expect(response?.status()).toBe(404);
@@ -90,16 +104,29 @@ test.describe('links', () => {
         await page.getByTestId('folder-share').click();
         await page.getByTestId('sharing-link-add').click();
         const expiry = page.getByTestId('sharing-link-expiry-select');
-        await expect(expiry).toHaveValue('none');
-        await page.getByTestId('access-upload').check();
+        await expect(expiry).toHaveValue('1');
+        await expiry.selectOption('none');
+        await page.getByTestId('sharing-link-allow-upload').check();
         // No "No expiry" for these links
-        await expect(expiry).toHaveValue('week');
+        await expect(expiry).toHaveValue('7');
         await expect(expiry.locator('option[value="none"]')).toBeDisabled();
+        await expect(expiry.locator('option[value="90"]')).toBeEnabled();
+        // A custom date later than the cap goes back to 7 days too
+        await page.getByTestId('sharing-link-allow-upload').uncheck();
+        await expiry.selectOption('custom');
+        const date = page.getByTestId('sharing-link-expiry-select-date');
+        await date.fill('2099-01-01');
+        await page.getByTestId('sharing-link-allow-upload').check();
+        await expect(expiry).toHaveValue('7');
+        await expect(date).toBeHidden();
+        await expiry.selectOption('custom');
+        await expect(date).toHaveAttribute('max', /^\d{4}-\d{2}-\d{2}$/);
+        await expiry.selectOption('7');
         await page.getByTestId('sharing-link-create').click();
         await expect(page.getByTestId('toast')).toHaveText(/Link created/);
         const link = page.getByTestId('sharing-link');
-        await expect(link.getByTestId('sharing-link-upload')).toHaveText('Can add photos');
-        const url = await link.getByTestId('sharing-link-url').textContent();
+        await expect(link.getByTestId('sharing-link-access')).toHaveText('Can view and add photos');
+        const url = await link.getAttribute('data-url');
 
         const guestContext = await browser.newContext({ baseURL, serviceWorkers: 'block' });
         const guest = await guestContext.newPage();

@@ -13,15 +13,15 @@ use crate::model::user::User;
 use crate::repo::{FolderPermissionsRepo, FolderType, FoldersRepo};
 use askama::Template;
 use axum::Form;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::response::IntoResponse;
 use axum::response::Response;
+use qrcodegen::{QrCode, QrCodeEcc};
 use serde::Deserialize;
 use std::collections::HashMap;
-use time::OffsetDateTime;
+use std::fmt::Write;
 use time::macros::format_description;
-use time::util::days_in_month;
-use time::{Date, Month};
+use time::{Date, OffsetDateTime};
 
 #[derive(Debug, Clone)]
 struct MemberView {
@@ -32,7 +32,6 @@ struct MemberView {
     permission_label: &'static str,
     expiry_label: Option<String>,
     expired: bool,
-    open: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -54,26 +53,43 @@ struct UserView {
 #[template(path = "sharing/dialog.html")]
 struct SharingDialogTemplate {
     folder_id: i64,
-    folder_name: String,
-    is_public: bool,
     can_modify: bool,
     can_manage_links: bool,
-    owner_label: String,
+    owner_name: String,
+    owner_role: &'static str,
     members: Vec<MemberView>,
     links: Vec<LinkView>,
     active_member_count: usize,
     addable: Vec<UserView>,
-    add_open: bool,
+    expiry_options: Vec<ExpiryOptionView>,
+    /// The earliest and latest custom dates (UTC), the latter for links that can add photos
     today: String,
-    max_upload_link_date: String,
+    max_upload_date: String,
 }
 
-/// What stays open when the dialog comes back after a change
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Open {
-    Nothing,
-    MemberMenu(i64),
-    AddPeople,
+struct ExpiryOptionView {
+    value: &'static str,
+    label: &'static str,
+    allows_upload: bool,
+}
+
+/// The preset expiry choices, as in the app: (form value, label, days)
+const EXPIRY_OPTIONS: [(&str, &str, Option<i64>); 5] = [
+    ("1", "In 1 day", Some(1)),
+    ("7", "In 7 days", Some(7)),
+    ("30", "In 30 days", Some(30)),
+    ("90", "In 90 days", Some(90)),
+    ("none", "No expiry", None),
+];
+/// The choice that comes with an `expiry_date`
+const CUSTOM_EXPIRY: &str = "custom";
+
+fn expiry_label(expires_at: OffsetDateTime, expired: bool) -> String {
+    if expired {
+        "Expired".to_string()
+    } else {
+        format!("Expires on {}", format_date(expires_at, DateStyle::Day))
+    }
 }
 
 fn permission_of(can_upload: bool, can_delete: bool) -> (&'static str, &'static str) {
@@ -97,13 +113,10 @@ fn link_view(share: &FolderPermission, token: &str, now: OffsetDateTime) -> Link
         share_id: share.id,
         path: format!("/s/{token}"),
         can_upload: share.can_upload,
-        expiry_label: match share.expires_at {
-            Some(expires_at) if expired => {
-                format!("Expired {}", format_date(expires_at, DateStyle::Day))
-            }
-            Some(expires_at) => format!("Expires {}", format_date(expires_at, DateStyle::Day)),
-            None => "No expiry".to_string(),
-        },
+        expiry_label: share.expires_at.map_or_else(
+            || "No expiry".to_string(),
+            |expires_at| expiry_label(expires_at, expired),
+        ),
         expired,
     }
 }
@@ -127,12 +140,10 @@ fn member_view(
         user_id,
         permission,
         permission_label,
-        expiry_label: share.expires_at.map(|expires_at| {
-            let verb = if expired { "Expired" } else { "Expires" };
-            format!("{verb} {}", format_date(expires_at, DateStyle::Day))
-        }),
+        expiry_label: share
+            .expires_at
+            .map(|expires_at| expiry_label(expires_at, expired)),
         expired,
-        open: false,
     }
 }
 
@@ -141,15 +152,10 @@ pub async fn sharing_dialog(
     State(state): State<AppStateRef>,
     Path(folder_id): Path<i64>,
 ) -> HttpResult<Response> {
-    render_dialog(state, &user.id, folder_id, Open::Nothing).await
+    render_dialog(state, &user.id, folder_id).await
 }
 
-async fn render_dialog(
-    state: AppStateRef,
-    user_id: &str,
-    folder_id: i64,
-    open: Open,
-) -> HttpResult<Response> {
+async fn render_dialog(state: AppStateRef, user_id: &str, folder_id: i64) -> HttpResult<Response> {
     let card = state
         .read_pool
         .get_folder_card(user_id, folder_id)
@@ -176,9 +182,7 @@ async fn render_dialog(
         .into_iter()
         .filter_map(|share| {
             let grantee = share.grantee_id.clone()?;
-            let mut member = member_view(share, grantee, &users, now);
-            member.open = open == Open::MemberMenu(member.share_id);
-            Some(member)
+            Some(member_view(share, grantee, &users, now))
         })
         .collect();
 
@@ -194,29 +198,29 @@ async fn render_dialog(
         })
         .collect();
 
-    let owner_label = match card.owner_id.as_deref() {
-        None => "Everyone in Family".to_string(),
-        Some(owner) => {
-            let name = users.get(owner).map_or(owner, |u| u.name.as_str());
-            let you = if owner == user_id { " (you)" } else { "" };
-            format!("{name}{you} · owner")
-        }
+    let (owner_name, owner_role) = match card.owner_id.as_deref() {
+        None => ("Everyone in Family".to_string(), "Shared access"),
+        Some(owner) => (
+            users
+                .get(owner)
+                .map_or_else(|| owner.to_string(), |u| u.name.clone()),
+            "Owner",
+        ),
     };
 
     SharingDialogTemplate {
         folder_id,
-        folder_name: card.name,
-        is_public: card.owner_id.is_none(),
         can_modify: card.folder_type == FolderType::Personal,
         can_manage_links,
-        owner_label,
+        owner_name,
+        owner_role,
         active_member_count: members.iter().filter(|m| !m.expired).count(),
         members,
         links,
-        add_open: open == Open::AddPeople && !addable.is_empty(),
         addable,
+        expiry_options: expiry_options(),
         today: now.date().to_string(),
-        max_upload_link_date: (now + time::Duration::days(MAX_UPLOAD_LINK_DAYS - 1))
+        max_upload_date: (now + time::Duration::days(MAX_UPLOAD_LINK_DAYS - 1))
             .date()
             .to_string(),
     }
@@ -227,50 +231,66 @@ async fn changed(
     state: AppStateRef,
     user: &User,
     folder_id: i64,
-    open: Open,
     message: &str,
 ) -> HttpResult<Response> {
-    let dialog = render_dialog(state, &user.id, folder_id, open).await?;
+    let dialog = render_dialog(state, &user.id, folder_id).await?;
     Ok((toast_trigger(message, ToastKind::Success), dialog).into_response())
 }
 
+/// The presets, with "Custom date…" before "No expiry" as in the app. A custom date can always allow uploads:
+/// the date input's `max` keeps it within the cap.
+fn expiry_options() -> Vec<ExpiryOptionView> {
+    let mut options: Vec<_> = EXPIRY_OPTIONS
+        .iter()
+        .map(|&(value, label, days)| ExpiryOptionView {
+            value,
+            label,
+            allows_upload: days.is_some_and(|days| days <= MAX_UPLOAD_LINK_DAYS),
+        })
+        .collect();
+    options.insert(
+        options.len() - 1,
+        ExpiryOptionView {
+            value: CUSTOM_EXPIRY,
+            label: "Custom date…",
+            allows_upload: true,
+        },
+    );
+    options
+}
+
+/// One of `EXPIRY_OPTIONS` (`none`, or a number of days from now), or `custom`: the end of `date` (UTC), like every
+/// date on the web. A date in the past is refused when the share is saved.
 fn parse_expiry(
     choice: &str,
     date: &str,
     now: OffsetDateTime,
-) -> HttpResult<Option<Option<OffsetDateTime>>> {
-    Ok(match choice {
-        "keep" => None,
-        "" | "none" => Some(None),
-        "day" => Some(Some(now + time::Duration::days(1))),
-        "week" => Some(Some(now + time::Duration::days(7))),
-        "month" => Some(Some(one_month_later(now))),
-        "custom" => {
-            let date = Date::parse(date, format_description!("[year]-[month]-[day]"))
-                .map_err(|_| HttpError::BadRequest("Pick an expiry date".to_string()))?;
-            Some(Some(
-                date.with_hms(23, 59, 59)
-                    .map_err(|e| HttpError::Internal(e.to_string()))?
-                    .assume_utc(),
-            ))
-        }
-        _ => return Err(HttpError::BadRequest("Invalid expiry".to_string())),
-    })
+) -> HttpResult<Option<OffsetDateTime>> {
+    if choice == CUSTOM_EXPIRY {
+        let date = Date::parse(date, format_description!("[year]-[month]-[day]"))
+            .map_err(|_| HttpError::BadRequest("Pick an expiry date".to_string()))?;
+        return Ok(Some(
+            date.with_hms(23, 59, 59)
+                .map_err(|e| HttpError::Internal(e.to_string()))?
+                .assume_utc(),
+        ));
+    }
+    let choice = if choice.is_empty() { "none" } else { choice };
+    EXPIRY_OPTIONS
+        .iter()
+        .find(|(value, _, _)| *value == choice)
+        .map(|(_, _, days)| days.map(|days| now + time::Duration::days(days)))
+        .ok_or_else(|| HttpError::BadRequest("Invalid expiry".to_string()))
 }
 
-fn one_month_later(now: OffsetDateTime) -> OffsetDateTime {
-    let (year, month) = match now.month() {
-        Month::December => (now.year() + 1, Month::January),
-        month => (now.year(), month.next()),
-    };
-    let day = now.day().min(days_in_month(month, year));
-    Date::from_calendar_date(year, month, day).map_or(now, |date| now.replace_date(date))
-}
-
-/// Added view only and without expiry; both are changed in the member's menu
+/// Added view only; the permission is changed in the member's menu
 #[derive(Debug, Deserialize)]
 pub struct AddMemberForm {
     user_id: String,
+    #[serde(default)]
+    expiry: String,
+    #[serde(default)]
+    expiry_date: String,
 }
 
 pub async fn add_member(
@@ -287,18 +307,18 @@ pub async fn add_member(
             grantee_id: Some(form.user_id),
             can_upload: false,
             can_delete: false,
-            expires_at: None,
+            expires_at: parse_expiry(&form.expiry, &form.expiry_date, OffsetDateTime::now_utc())?,
         },
     )
     .await?;
-    changed(state, &user, folder_id, Open::AddPeople, "Member added").await
+    changed(state, &user, folder_id, "Member added").await
 }
 
 #[derive(Debug, Deserialize)]
 pub struct CreateLinkForm {
-    /// `view`, or `upload` to also let guests add photos
+    /// Lets guests add photos too
     #[serde(default)]
-    access: String,
+    can_upload: bool,
     #[serde(default)]
     expiry: String,
     #[serde(default)]
@@ -311,30 +331,28 @@ pub async fn create_link(
     Path(folder_id): Path<i64>,
     Form(form): Form<CreateLinkForm>,
 ) -> HttpResult<Response> {
-    let can_upload = match form.access.as_str() {
-        "" | "view" => false,
-        "upload" => true,
-        _ => return Err(HttpError::BadRequest("Invalid access".to_string())),
-    };
-    let expires_at =
-        parse_expiry(&form.expiry, &form.expiry_date, OffsetDateTime::now_utc())?.flatten();
+    let expires_at = parse_expiry(&form.expiry, &form.expiry_date, OffsetDateTime::now_utc())?;
     create_share_for(
         state,
         &user,
         CreateShareRequest {
             folder_id,
             grantee_id: None,
-            can_upload,
+            can_upload: form.can_upload,
             can_delete: false,
             expires_at,
         },
     )
     .await?;
-    changed(state, &user, folder_id, Open::Nothing, "Link created").await
+    changed(state, &user, folder_id, "Link created").await
 }
 
-/// A link of a folder whose sharing the user manages: their own, or a Family folder
-async fn managed_link_folder(state: AppStateRef, user: &User, share_id: i64) -> HttpResult<i64> {
+/// A link of a folder whose sharing the user manages (their own, or a Family folder), and the folder
+async fn managed_link(
+    state: AppStateRef,
+    user: &User,
+    share_id: i64,
+) -> HttpResult<(i64, FolderPermission)> {
     let folder = state
         .read_pool
         .get_folder_by_share_id(share_id)
@@ -346,16 +364,14 @@ async fn managed_link_folder(state: AppStateRef, user: &User, share_id: i64) -> 
                 .is_none_or(|owner_id| owner_id == user.id)
         })
         .ok_or(HttpError::NotFound)?;
-    let is_link = state
+    let link = state
         .read_pool
         .get_shares_for_folder(folder.id)
         .await?
-        .iter()
-        .any(|share| share.id == share_id && share.grantee_id.is_none());
-    if !is_link {
-        return Err(HttpError::NotFound);
-    }
-    Ok(folder.id)
+        .into_iter()
+        .find(|share| share.id == share_id && share.grantee_id.is_none())
+        .ok_or(HttpError::NotFound)?;
+    Ok((folder.id, link))
 }
 
 pub async fn remove_link(
@@ -363,9 +379,85 @@ pub async fn remove_link(
     State(state): State<AppStateRef>,
     Path(share_id): Path<i64>,
 ) -> HttpResult<Response> {
-    let folder_id = managed_link_folder(state, &user, share_id).await?;
+    let (folder_id, _) = managed_link(state, &user, share_id).await?;
     revoke_share_for(state, &user, share_id).await?;
-    changed(state, &user, folder_id, Open::Nothing, "Link removed").await
+    changed(state, &user, folder_id, "Link deleted").await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct QrQuery {
+    /// The site's address as the browser sees it (behind a proxy, the server may not know it)
+    origin: String,
+}
+
+#[derive(Template)]
+#[template(path = "sharing/qr.html")]
+struct QrTemplate {
+    url: String,
+    svg: String,
+}
+
+pub async fn link_qr(
+    AuthenticatedUser(user): AuthenticatedUser,
+    State(state): State<AppStateRef>,
+    Path(share_id): Path<i64>,
+    Query(query): Query<QrQuery>,
+) -> HttpResult<Response> {
+    let (_, link) = managed_link(state, &user, share_id).await?;
+    let token = link.token.ok_or(HttpError::NotFound)?;
+    if !is_origin(&query.origin) {
+        return Err(HttpError::BadRequest("Invalid origin".to_string()));
+    }
+    let url = format!("{}/s/{token}", query.origin);
+    let svg = qr_svg(&url)?;
+    QrTemplate { url, svg }.try_into_response()
+}
+
+/// `http(s)://host[:port]`, nothing more
+fn is_origin(origin: &str) -> bool {
+    let host = origin
+        .strip_prefix("https://")
+        .or_else(|| origin.strip_prefix("http://"));
+    host.is_some_and(|host| {
+        !host.is_empty()
+            && host.len() <= 255
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
+    })
+}
+
+/// The QR code as an SVG path of its dark modules, with a quiet zone of two modules like the app
+fn qr_svg(text: &str) -> HttpResult<String> {
+    const QUIET_ZONE: i32 = 2;
+    let qr = QrCode::encode_text(text, QrCodeEcc::Medium)
+        .map_err(|_| HttpError::BadRequest("The link is too long for a QR code".to_string()))?;
+    let size = qr.size() + QUIET_ZONE * 2;
+    let mut path = String::new();
+    // One rectangle per horizontal run of dark modules
+    for y in 0..qr.size() {
+        let mut x = 0;
+        while x < qr.size() {
+            if !qr.get_module(x, y) {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            while x < qr.size() && qr.get_module(x, y) {
+                x += 1;
+            }
+            let run = x - start;
+            let _ = write!(
+                path,
+                "M{},{}h{run}v1h-{run}z",
+                start + QUIET_ZONE,
+                y + QUIET_ZONE
+            );
+        }
+    }
+    Ok(format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {size} {size}" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="{size}" height="{size}" fill="#fff"/><path d="{path}" fill="#000"/></svg>"##
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -407,61 +499,7 @@ pub async fn set_permission(
         },
     )
     .await?;
-    changed(
-        state,
-        &user,
-        folder_id,
-        Open::MemberMenu(share_id),
-        "Permissions updated",
-    )
-    .await
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ExpiryForm {
-    expiry: String,
-    #[serde(default)]
-    expiry_date: String,
-}
-
-pub async fn set_expiry(
-    AuthenticatedUser(user): AuthenticatedUser,
-    State(state): State<AppStateRef>,
-    Path(share_id): Path<i64>,
-    Form(form): Form<ExpiryForm>,
-) -> HttpResult<Response> {
-    let folder_id = owned_share_folder(state, &user, share_id).await?;
-    let Some(expires_at) =
-        parse_expiry(&form.expiry, &form.expiry_date, OffsetDateTime::now_utc())?
-    else {
-        return render_dialog(state, &user.id, folder_id, Open::MemberMenu(share_id)).await;
-    };
-    let share = state
-        .read_pool
-        .get_shares_for_folder(folder_id)
-        .await?
-        .into_iter()
-        .find(|share| share.id == share_id)
-        .ok_or(HttpError::NotFound)?;
-    update_share_for(
-        state,
-        &user,
-        share_id,
-        UpdateShareRequest {
-            can_upload: share.can_upload,
-            can_delete: share.can_delete,
-            expires_at: Some(expires_at.map(OffsetDateTime::unix_timestamp)),
-        },
-    )
-    .await?;
-    changed(
-        state,
-        &user,
-        folder_id,
-        Open::MemberMenu(share_id),
-        "Permissions updated",
-    )
-    .await
+    changed(state, &user, folder_id, "Permissions updated").await
 }
 
 pub async fn remove_member(
@@ -471,12 +509,12 @@ pub async fn remove_member(
 ) -> HttpResult<Response> {
     let folder_id = owned_share_folder(state, &user, share_id).await?;
     revoke_share_for(state, &user, share_id).await?;
-    changed(state, &user, folder_id, Open::Nothing, "Member removed").await
+    changed(state, &user, folder_id, "Member removed").await
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_expiry, share_expired};
+    use super::{is_origin, parse_expiry, qr_svg, share_expired};
     use sqlx::SqlitePool;
     use time::OffsetDateTime;
     use time::macros::datetime;
@@ -511,34 +549,67 @@ mod tests {
     #[test]
     fn test_parse_expiry() {
         let now = datetime!(2026-01-31 12:00:00 UTC);
-        let parse = |choice, date| parse_expiry(choice, date, now).unwrap();
-
-        assert_eq!(parse("keep", ""), None);
-        assert_eq!(parse("none", ""), Some(None));
-        assert_eq!(
-            parse("day", ""),
-            Some(Some(datetime!(2026-02-01 12:00:00 UTC)))
-        );
-        assert_eq!(
-            parse("week", ""),
-            Some(Some(datetime!(2026-02-07 12:00:00 UTC)))
-        );
-        assert_eq!(
-            parse("month", ""),
-            Some(Some(datetime!(2026-02-28 12:00:00 UTC)))
-        );
-        assert_eq!(
-            parse_expiry("month", "", datetime!(2026-12-15 08:00:00 UTC)).unwrap(),
-            Some(Some(datetime!(2027-01-15 08:00:00 UTC)))
-        );
-        assert_eq!(
-            parse("custom", "2026-10-12"),
-            Some(Some(datetime!(2026-10-12 23:59:59 UTC)))
-        );
-        for bad in ["", "12/10/2026", "2026-13-45"] {
-            assert!(parse_expiry("custom", bad, now).is_err(), "{bad:?}");
+        for (choice, date, expected) in [
+            ("", "", Some(None)),
+            ("none", "2026-10-12", Some(None)),
+            ("1", "", Some(Some(datetime!(2026-02-01 12:00:00 UTC)))),
+            ("7", "", Some(Some(datetime!(2026-02-07 12:00:00 UTC)))),
+            ("30", "", Some(Some(datetime!(2026-03-02 12:00:00 UTC)))),
+            ("90", "", Some(Some(datetime!(2026-05-01 12:00:00 UTC)))),
+            (
+                "custom",
+                "2026-10-12",
+                Some(Some(datetime!(2026-10-12 23:59:59 UTC))),
+            ),
+            // In the past: refused when the share is saved
+            (
+                "custom",
+                "2001-01-01",
+                Some(Some(datetime!(2001-01-01 23:59:59 UTC))),
+            ),
+            ("custom", "", None),
+            ("custom", "12/10/2026", None),
+            ("custom", "2026-13-45", None),
+            ("2", "", None),
+            ("week", "", None),
+            ("-1", "", None),
+        ] {
+            assert_eq!(
+                parse_expiry(choice, date, now).ok(),
+                expected,
+                "{choice:?} {date:?}"
+            );
         }
-        assert!(parse_expiry("year", "", now).is_err());
+    }
+
+    #[test]
+    fn test_is_origin() {
+        for (origin, expected) in [
+            ("https://photos.example", true),
+            ("http://localhost:8080", true),
+            ("http://[::1]:8080", true),
+            ("https://", false),
+            ("ftp://photos.example", false),
+            ("https://photos.example/", false),
+            ("https://photos.example/path", false),
+            ("https://evil.example\"><script>", false),
+            ("photos.example", false),
+        ] {
+            assert_eq!(is_origin(origin), expected, "{origin}");
+        }
+    }
+
+    #[test]
+    fn test_qr_svg() {
+        let svg = qr_svg("https://photos.example/s/0123456789abcdef0123456789abcdef").unwrap();
+        // Version 4 (33 modules) with the quiet zone on both sides
+        assert!(svg.starts_with("<svg"), "{svg}");
+        assert!(svg.contains(r#"viewBox="0 0 37 37""#), "{svg}");
+        assert!(
+            svg.contains("M2,2h7v1h-7z"),
+            "the top left finder pattern: {svg}"
+        );
+        assert!(qr_svg(&"x".repeat(5000)).is_err());
     }
 }
 
@@ -567,17 +638,28 @@ mod ui_tests {
             .id;
         let add = format!("/ui/sharing/folder/{folder}/members");
         let permission = format!("/ui/sharing/share/{share}/permission");
-        let expiry = format!("/ui/sharing/share/{share}/expiry");
 
         for (uri, body, status, message) in [
             (&add, "user_id=bob", StatusCode::CONFLICT, ""),
-            (&permission, "permission=admin", StatusCode::BAD_REQUEST, ""),
             (
-                &expiry,
-                "expiry=custom&expiry_date=2001-01-01",
+                &add,
+                "user_id=carol&expiry=week",
+                StatusCode::BAD_REQUEST,
+                "Invalid expiry",
+            ),
+            (
+                &add,
+                "user_id=carol&expiry=custom&expiry_date=2001-01-01",
                 StatusCode::BAD_REQUEST,
                 "Expiry must be in the future",
             ),
+            (
+                &add,
+                "user_id=carol&expiry=custom",
+                StatusCode::BAD_REQUEST,
+                "Pick an expiry date",
+            ),
+            (&permission, "permission=admin", StatusCode::BAD_REQUEST, ""),
         ] {
             let response = alice.form(Method::POST, uri, body).await;
             assert_eq!(response.status, status, "{uri} {body}");
@@ -590,7 +672,6 @@ mod ui_tests {
             for (method, uri, body) in [
                 (Method::POST, &add, "user_id=carol"),
                 (Method::POST, &permission, "permission=view"),
-                (Method::POST, &expiry, "expiry=day"),
                 (Method::DELETE, &format!("/ui/sharing/share/{share}"), ""),
             ] {
                 let response = client.form(method, uri, body).await;
@@ -621,27 +702,28 @@ mod ui_tests {
         let create = format!("/ui/sharing/folder/{folder}/links");
 
         for (body, status, message) in [
+            ("expiry=week", StatusCode::BAD_REQUEST, "Invalid expiry"),
             (
-                "access=admin&expiry=week",
-                StatusCode::BAD_REQUEST,
-                "Invalid access",
-            ),
-            (
-                "access=upload&expiry=none",
+                "can_upload=true&expiry=none",
                 StatusCode::BAD_REQUEST,
                 "must expire within 90 days",
             ),
             (
-                "access=upload&expiry=custom&expiry_date=2099-01-01",
+                "can_upload=true&expiry=custom&expiry_date=2099-01-01",
                 StatusCode::BAD_REQUEST,
                 "must expire within 90 days",
             ),
             (
-                "access=upload&expiry=month",
+                "can_upload=true&expiry=90",
                 StatusCode::OK,
-                "Can add photos",
+                "Can view and add photos",
             ),
-            ("access=view&expiry=none", StatusCode::OK, ""),
+            ("expiry=none", StatusCode::OK, "No expiry"),
+            (
+                "expiry=custom&expiry_date=2099-01-01",
+                StatusCode::OK,
+                "Expires on 1 Jan 2099",
+            ),
         ] {
             let response = alice.form(Method::POST, &create, body).await;
             assert_eq!(response.status, status, "{body}");
@@ -656,7 +738,49 @@ mod ui_tests {
             .into_iter()
             .map(|share| (share.can_upload, share.expires_at.is_some()))
             .collect();
-        assert_eq!(links.len(), 2);
-        assert!(links.contains(&(true, true)) && links.contains(&(false, false)));
+        assert_eq!(links.len(), 3);
+        assert!(
+            links.contains(&(true, true))
+                && links.contains(&(false, false))
+                && links.contains(&(false, true))
+        );
+    }
+
+    #[sqlx::test]
+    async fn test_ui_link_qr(pool: SqlitePool) {
+        let server = TestServer::new(pool).await;
+        let folder = create_test_folder(server.pool(), Some("alice"), "Party")
+            .await
+            .id;
+        let link = server
+            .pool()
+            .create_share(folder, None, false, false, None)
+            .await
+            .unwrap();
+        let token = link.token.unwrap();
+        let qr = format!("/ui/sharing/link/{}/qr", link.id);
+
+        let html = server
+            .login("alice")
+            .await
+            .get(&format!("{qr}?origin=https://photos.example"))
+            .await
+            .assert_status(StatusCode::OK)
+            .text();
+        assert!(html.contains("<svg"), "{html}");
+        assert!(html.contains(&format!("https://photos.example/s/{token}")));
+
+        server
+            .login("alice")
+            .await
+            .get(&format!("{qr}?origin=javascript:alert(1)"))
+            .await
+            .assert_status(StatusCode::BAD_REQUEST);
+        server
+            .login("bob")
+            .await
+            .get(&format!("{qr}?origin=https://photos.example"))
+            .await
+            .assert_status(StatusCode::NOT_FOUND);
     }
 }

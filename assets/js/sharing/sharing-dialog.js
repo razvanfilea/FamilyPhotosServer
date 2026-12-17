@@ -1,7 +1,7 @@
 // The sharing dialog (templates/sharing/dialog.html). Every change is an HTMX request that gets the
 // dialog back from the server; this only handles what happens in the browser before one is made: the
-// member and link menus, the remove confirmation, the custom expiry date, the new link's expiry limits
-// and copying links.
+// member menus, the add panels, the expiry choices and custom dates, the delete confirmation, and copying
+// or sharing links.
 
 import { register } from '../core/registry.js';
 import { setIcon } from '../core/dom.js';
@@ -21,50 +21,91 @@ register('sharing-dialog', (root) => {
         updateBadge(Number(root.dataset.memberCount));
     }
 
-    const memberOf = (element) => element.closest('[data-testid="sharing-member"], [data-testid="sharing-link"]');
-    const linkUrl = (element) => new URL(element.dataset.path, location.origin).href;
+    const origin = root.querySelector('[data-role="origin"]');
+    if (origin) origin.value = location.origin;
 
-    for (const url of root.querySelectorAll('[data-role="link-url"]')) {
-        url.textContent = linkUrl(url);
+    const linkUrl = (link) => new URL(link.dataset.path, location.origin).href;
+    for (const link of root.querySelectorAll('[data-testid="sharing-link"]')) {
+        link.dataset.url = linkUrl(link);
     }
 
-    async function copyLink(member) {
+    async function copyLink(link) {
         try {
-            await navigator.clipboard.writeText(linkUrl(member.querySelector('[data-role="link-url"]')));
+            await navigator.clipboard.writeText(linkUrl(link));
             toast('Link copied', { type: 'success' });
         } catch {
             toast("Couldn't copy the link", { type: 'error' });
         }
     }
 
+    /** The system share sheet where there is one, else the clipboard */
+    async function shareLink(link) {
+        if (!navigator.share) {
+            await copyLink(link);
+            return;
+        }
+        try {
+            await navigator.share({ url: linkUrl(link) });
+        } catch (error) {
+            if (!(error instanceof DOMException && error.name === 'AbortError')) await copyLink(link);
+        }
+    }
+
+    function closeMenus(except) {
+        for (const menu of root.querySelectorAll('[data-role="menu"]:not([hidden])')) {
+            if (menu === except) continue;
+            menu.hidden = true;
+            menu.parentElement.querySelector('[data-action="toggle-menu"]').setAttribute('aria-expanded', 'false');
+        }
+    }
+
     root.addEventListener('click', (event) => {
         const button = /** @type {Element} */ (event.target).closest('[data-action]');
-        if (!button || !root.contains(button)) return;
-        const member = memberOf(button);
+        if (!button || !root.contains(button)) {
+            if (!(/** @type {Element} */ (event.target).closest('[data-role="menu"]'))) closeMenus();
+            return;
+        }
+        const link = button.closest('[data-testid="sharing-link"]');
 
         switch (button.dataset.action) {
             case 'toggle-menu': {
-                const menu = member.querySelector('[data-role="menu"]');
+                const menu = button.parentElement.querySelector('[data-role="menu"]');
+                closeMenus(menu);
                 menu.hidden = !menu.hidden;
                 button.setAttribute('aria-expanded', String(!menu.hidden));
+                if (!menu.hidden) menu.querySelector('button[aria-checked="true"]')?.focus();
                 break;
             }
-            case 'remove':
-                button.hidden = true;
-                member.querySelector('[data-role="confirm-remove"]').hidden = false;
-                member.querySelector('[data-action="confirm-remove"]').focus();
-                break;
-            case 'copy-link':
-                copyLink(member);
-                break;
             case 'close-panel':
                 button.closest('details').open = false;
                 break;
-            case 'cancel-remove':
-                member.querySelector('[data-action="remove"]').hidden = false;
-                member.querySelector('[data-role="confirm-remove"]').hidden = true;
+            case 'copy-link':
+                copyLink(link);
+                break;
+            case 'share-link':
+                shareLink(link);
+                break;
+            case 'close-qr':
+                link.querySelector('[data-role="qr"]').replaceChildren();
+                break;
+            case 'delete-link':
+                link.querySelector('[data-role="confirm-delete"]').hidden = false;
+                link.querySelector('[data-testid="sharing-link-remove-confirm"]').focus();
+                break;
+            case 'cancel-delete':
+                link.querySelector('[data-role="confirm-delete"]').hidden = true;
                 break;
         }
+    });
+
+    root.addEventListener('keydown', (event) => {
+        const menu = /** @type {Element} */ (event.target).closest('[data-role="menu"]');
+        if (event.key !== 'Escape' || !menu) return;
+        // Closes the menu, not the dialog
+        event.preventDefault();
+        event.stopPropagation();
+        closeMenus();
+        /** @type {HTMLElement} */ (menu.parentElement.querySelector('[data-action="toggle-menu"]')).focus();
     });
 
     // One add panel open at a time
@@ -77,37 +118,36 @@ register('sharing-dialog', (root) => {
         });
     }
 
-    // A link that can add photos must expire within 90 days: "No expiry" goes, and so do later dates
-    const linkForm = root.querySelector('[data-role="link-form"]');
-    function applyLinkAccess() {
-        const upload = linkForm.querySelector('input[name="access"]:checked')?.value === 'upload';
-        const select = linkForm.querySelector('[data-role="expiry"]');
-        const never = select.querySelector('option[value="none"]');
-        never.hidden = upload;
-        never.disabled = upload;
-        if (upload && select.value === 'none') {
-            select.value = 'week';
-            select.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        const date = linkForm.querySelector('[data-role="expiry-date"]');
-        if (upload) date.max = linkForm.dataset.maxUploadDate;
-        else date.removeAttribute('max');
-        linkForm.querySelector('[data-role="upload-hint"]').hidden = !upload;
+    /** The date input follows "Custom date…"; a disabled one isn't sent */
+    function showCustomDate(select) {
+        const date = /** @type {HTMLInputElement} */ (select.parentElement.querySelector('[data-role="expiry-date"]'));
+        const custom = select.value === 'custom';
+        date.hidden = !custom;
+        date.disabled = !custom;
+        if (custom && !date.value) date.value = date.min;
     }
 
     root.addEventListener('change', (event) => {
-        if (linkForm && /** @type {Element} */ (event.target).matches('input[name="access"]')) {
-            applyLinkAccess();
-            return;
-        }
         const select = /** @type {Element} */ (event.target).closest('[data-role="expiry"]');
-        if (!select) return;
-        const field = select.closest('[data-role="expiry-field"]');
-        field.querySelector('[data-role="custom-expiry"]').hidden = select.value !== 'custom';
+        if (select) showCustomDate(select);
+    });
 
-        // Presets apply right away for a member; "Custom date" waits for the Set button
-        if (memberOf(select) && select.value !== 'custom' && select.value !== 'keep') {
-            /** @type {HTMLFormElement} */ (field).requestSubmit();
+    // A link that can add photos must expire within 90 days: longer choices are disabled, like the app
+    const linkForm = /** @type {HTMLFormElement|null} */ (root.querySelector('[data-role="link-form"]'));
+    linkForm?.querySelector('[data-role="can-upload"]').addEventListener('change', (event) => {
+        const upload = /** @type {HTMLInputElement} */ (event.target).checked;
+        const select = /** @type {HTMLSelectElement} */ (linkForm.querySelector('[data-role="expiry"]'));
+        const date = /** @type {HTMLInputElement} */ (linkForm.querySelector('[data-role="expiry-date"]'));
+        for (const option of select.options) {
+            option.disabled = upload && option.dataset.allowsUpload !== 'true';
+        }
+        if (upload) date.max = linkForm.dataset.maxUploadDate;
+        else date.removeAttribute('max');
+        // ISO dates compare as strings
+        const lateDate = select.value === 'custom' && date.value > date.max;
+        if (select.selectedOptions[0]?.disabled || (upload && lateDate)) {
+            select.value = '7';
+            showCustomDate(select);
         }
     });
 });

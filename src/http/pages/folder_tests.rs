@@ -481,8 +481,8 @@ async fn test_sharing_dialog(pool: SqlitePool) {
         .get(&format!("/ui/dialogs/sharing/{folder}"))
         .await
         .text();
-    assert!(owner_view.contains("Share “Holiday”"));
-    assert!(has_testid(&owner_view, "sharing-owner") && owner_view.contains("Alice (you) · owner"));
+    assert!(owner_view.contains("Manage access"));
+    assert!(has_testid(&owner_view, "sharing-owner") && owner_view.contains(">Owner<"));
     assert_eq!(
         owner_view
             .matches(r#"data-testid="sharing-member""#)
@@ -491,7 +491,7 @@ async fn test_sharing_dialog(pool: SqlitePool) {
     );
     assert!(owner_view.contains("Can upload &#38; delete"));
     assert!(owner_view.contains(&format!(
-        "Expires {}",
+        "Expires on {}",
         crate::http::views::format_date(in_a_week, crate::http::views::DateStyle::Day)
     )));
     assert!(has_testid(&owner_view, "sharing-remove"));
@@ -529,7 +529,7 @@ async fn test_sharing_dialog(pool: SqlitePool) {
             .count(),
         2
     );
-    assert!(owner_view.contains("Expired "));
+    assert!(owner_view.contains(">Expired<"));
     assert!(owner_view.contains(r#"data-member-count="1""#));
     let page = alice.get(&format!("/folders/{folder}")).await.text();
     assert!(page.contains("Shared (1)"));
@@ -543,7 +543,7 @@ async fn test_sharing_dialog(pool: SqlitePool) {
         .get(&format!("/ui/dialogs/sharing/{folder}"))
         .await
         .text();
-    assert!(grantee_view.contains("People with access") && grantee_view.contains("Alice · owner"));
+    assert!(grantee_view.contains("Manage access") && grantee_view.contains(">Alice<"));
     assert_eq!(
         grantee_view
             .matches(r#"data-testid="sharing-member""#)
@@ -571,7 +571,7 @@ async fn test_sharing_dialog(pool: SqlitePool) {
         .get(&format!("/ui/dialogs/sharing/{family}"))
         .await
         .text();
-    assert!(public_view.contains("Everyone in Family"));
+    assert!(public_view.contains("Everyone in Family") && public_view.contains("Shared access"));
     assert!(!has_testid(&public_view, "sharing-add"));
 }
 

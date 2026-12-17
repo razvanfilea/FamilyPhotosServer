@@ -6,7 +6,7 @@
 // Opened by `fp:photo-activate` (grid tiles, memory cards) unless the event is cancelled, by a
 // deep link (`data-initial-photo`), or by `openViewer()` from `./index.js`.
 //
-// In a link share's context the guests only view, download and share: no favorites, details or changes.
+// In a link share's context the guests only view, download and share: no favorites or changes.
 
 import { register } from '../core/registry.js';
 import { ApiError, api, getJson, postJson } from '../core/api.js';
@@ -27,7 +27,7 @@ import { openDeleteDialog } from './delete-dialog.js';
 import { SWIPE_CLOSE_DISTANCE, VELOCITY_WINDOW, fitContain, hasExtension, releaseVelocity, swipeOutcome } from './math.js';
 import { reducedMotion } from '../core/dom.js';
 import { canShareFiles, shareFiles } from '../core/share.js';
-import { isLinkContext, mediaBase } from '../core/media.js';
+import { infoUrl, isLinkContext, mediaBase } from '../core/media.js';
 
 const SCOPE = 'viewer';
 /** Mouse inactivity after which the bars hide (desktop) */
@@ -97,7 +97,7 @@ register('viewer', (root) => {
     const info = createInfoPanel(root.querySelector('.viewer__info'), strings, (open) => {
         button('info').setAttribute('aria-expanded', String(open));
         root.classList.toggle('has-info', open);
-    });
+    }, (photoId) => infoUrl(contextKey, photoId));
 
     const current = () => (source && currentId !== null ? source.get(source.indexOf(currentId)) : undefined);
     const currentIndex = () => (source && currentId !== null ? source.indexOf(currentId) : -1);
@@ -329,7 +329,6 @@ register('viewer', (root) => {
         title.textContent = formatDate(photo.created_at, 'viewer');
         const favorite = button('favorite');
         favorite.hidden = isTrash() || isLink();
-        button('info').hidden = isLink();
         favorite.setAttribute('aria-pressed', String(photo.is_favorite));
         favorite.setAttribute('aria-label', photo.is_favorite ? strings.removeFavorite : strings.addFavorite);
 
@@ -898,7 +897,7 @@ register('viewer', (root) => {
         'delete-forever': () => deleteForeverCurrent().catch(() => {}),
         move: () => moveCurrent().catch(() => {}),
         share,
-        info: () => { if (!isLink()) info.toggle(); },
+        info: () => info.toggle(),
         download,
         'copy-link': copyLink,
     };

@@ -76,10 +76,7 @@ pub fn router(app_state: AppStateRef) -> Router {
             "/ui/sharing/share/{share_id}/permission",
             post(sharing::set_permission),
         )
-        .route(
-            "/ui/sharing/share/{share_id}/expiry",
-            post(sharing::set_expiry),
-        )
+        .route("/ui/sharing/link/{share_id}/qr", get(sharing::link_qr))
         .route(
             "/ui/sharing/share/{share_id}",
             axum::routing::delete(sharing::remove_member),
@@ -114,6 +111,11 @@ pub fn router(app_state: AppStateRef) -> Router {
         .route(
             "/s/{token}",
             get(link::link_page).layer(middleware::from_fn(crate::http::api::links::link_headers)),
+        )
+        .route(
+            "/s/{token}/info/{photo_id}",
+            get(viewer::link_info_panel)
+                .layer(middleware::from_fn(crate::http::api::links::link_headers)),
         );
 
     Router::new()

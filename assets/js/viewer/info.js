@@ -8,8 +8,9 @@ import { api, isAbortError } from '../core/api.js';
  * @param {HTMLElement} panel the `<aside>`
  * @param {Record<string, string>} strings
  * @param {(open: boolean) => void} onToggle
+ * @param {(photoId: number) => string} urlFor
  */
-export function createInfoPanel(panel, strings, onToggle) {
+export function createInfoPanel(panel, strings, onToggle, urlFor) {
     const body = panel.querySelector('[data-slot="info"]');
     let photoId = null;
     let request = null;
@@ -23,7 +24,7 @@ export function createInfoPanel(panel, strings, onToggle) {
         request = controller;
         body.setAttribute('aria-busy', 'true');
         try {
-            const html = await api(`/ui/viewer/info/${id}`, { signal: controller.signal, silent: true });
+            const html = await api(urlFor(id), { signal: controller.signal, silent: true });
             if (controller.signal.aborted || id !== photoId) return;
             body.innerHTML = html ?? '';
             body.dataset.photoId = String(id);

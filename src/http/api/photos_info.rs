@@ -42,36 +42,54 @@ pub async fn load_photo_info(
         .get_photo_info(photo_id, user_id)
         .await?
         .ok_or(HttpError::NotFound)?;
-    let photo = info.photo;
-    let owner = photo
-        .user_id
-        .clone()
-        .zip(info.owner_name)
-        .map(|(user_id, display_name)| SimpleUser {
-            user_id,
-            display_name,
-        });
+    build_photo_info(
+        state,
+        info.photo,
+        info.folder_name,
+        info.owner_name,
+        info.is_favorite,
+        info.can_delete,
+    )
+    .await
+}
 
+/// `owner_name` is the display name of the photo's owner
+pub async fn build_photo_info(
+    state: AppStateRef,
+    photo: Photo,
+    folder_name: Option<String>,
+    owner_name: Option<String>,
+    is_favorite: bool,
+    can_delete: bool,
+) -> HttpResult<PhotoInfo> {
     let path = state
         .storage
-        .resolve_photo(photo.partial_path(info.folder_name.as_deref()));
+        .resolve_photo(photo.partial_path(folder_name.as_deref()));
     let name = photo.name.clone();
     let details = task::spawn_blocking(move || photo_details(&path, &name))
         .await
         .map_err(|e| HttpError::AnyError(Box::new(e)))?;
 
+    let owner = photo
+        .user_id
+        .clone()
+        .zip(owner_name)
+        .map(|(user_id, display_name)| SimpleUser {
+            user_id,
+            display_name,
+        });
     let folder = photo
         .folder_id
-        .zip(info.folder_name)
+        .zip(folder_name)
         .map(|(id, name)| FolderRef { id, name });
 
     Ok(PhotoInfo {
         photo,
         folder,
         owner,
-        is_favorite: info.is_favorite,
-        can_delete: info.can_delete,
-        can_move: info.can_delete,
+        is_favorite,
+        can_delete,
+        can_move: can_delete,
         details,
     })
 }
